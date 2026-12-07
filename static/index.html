@@ -25,6 +25,34 @@
   </header>
 
   <main class="container main-stack">
+    <!-- Beginner Guide (short in-app version of GUIDE.md) -->
+    <details class="card guide-card">
+      <summary><strong>Guide: What the numbers mean</strong> <span class="meta">— new here? Open this first (2 min). Full version: <code>GUIDE.md</code> in the repo.</span></summary>
+      <ol class="guide-list">
+        <li><strong>Home / Draw / Away %</strong> — chances if this match replayed many times; always sum to 100%. Biggest % = favourite, not a promise. Draws are ~24% of PL matches.</li>
+        <li><strong>Ensemble</strong> — final answer = weighted average of 3 models (Elo + Dixon-Coles + LogReg). Weights shown above are learned from past seasons only.</li>
+        <li><strong>Elo rating</strong> — strength points per team (higher = stronger). Gained by winning, more for beating strong teams. Only the gap matters; home teams get ~+65 bonus.</li>
+        <li><strong>xG (e.g. 1.8 – 0.9)</strong> — expected goals over many similar matches. Not a predicted score, just chance quality.</li>
+        <li><strong>Form pills W/D/L</strong> — last 5 matches, oldest → newest (rightmost = latest).</li>
+        <li><strong>Goals For/Against (L5)</strong> — averages over last 5 games. Venue split shows scoring at home vs away specifically.</li>
+        <li><strong>Shots vs Shots on Target</strong> — attempts vs attempts on goal. On-target is the real danger signal.</li>
+        <li><strong>Scoreline matrix</strong> — % for each exact score (rows = home goals, columns = away goals). Even the likeliest score is only ~10–15%.</li>
+        <li><strong>Market / Blend / Edge</strong> (only with odds typed) — bookie odds turned into % (margin removed), 50/50 with our model. Edge = model % − market %; positive ≠ free money (injuries/team news are invisible to the model).</li>
+        <li><strong>Log-Loss &amp; Brier</strong> — backtest punishment scores, lower = better. Confident-and-wrong hurts most.</li>
+        <li><strong>ECE + Calibration curve</strong> — honesty check: when model says 60%, does it happen ~60%? Dots on the dashed line = perfect honesty.</li>
+        <li><strong>Accuracy ~53%</strong> — top pick right 53 times in 100. That is good for football (always guessing Home = ~44%).</li>
+        <li><strong>Fixtures panel</strong> — next ESPN matchday; click Predict on any row to load that pairing. <strong>Feature drivers</strong> — exact LogReg weights pushing for/against the favourite.</li>
+      </ol>
+      <p class="meta">Blind spots: injuries, lineups, motivation, and pure luck. If all models disagree on a match, treat it as a coin flip.</p>
+    </details>
+
+    <nav class="tab-bar" role="tablist" aria-label="Sections">
+      <button type="button" class="theme-btn tab-btn active" role="tab" aria-selected="true" data-tab="predict">Predict</button>
+      <button type="button" class="theme-btn tab-btn" role="tab" aria-selected="false" data-tab="fixtures">Fixtures</button>
+      <button type="button" class="theme-btn tab-btn" role="tab" aria-selected="false" data-tab="backtest">Backtest</button>
+    </nav>
+
+    <div id="tab-predict" role="tabpanel" class="main-stack">
     <section class="card">
       <div class="picker-row">
         <div class="field">
@@ -51,36 +79,6 @@
         </div>
       </div>
       <div id="status-msg" class="status-msg" hidden></div>
-    </section>
-
-    <!-- Beginner Guide (short in-app version of GUIDE.md) -->
-    <details class="card guide-card">
-      <summary><strong>Guide: What the numbers mean</strong> <span class="meta">— new here? Open this first (2 min). Full version: <code>GUIDE.md</code> in the repo.</span></summary>
-      <ol class="guide-list">
-        <li><strong>Home / Draw / Away %</strong> — chances if this match replayed many times; always sum to 100%. Biggest % = favourite, not a promise. Draws are ~24% of PL matches.</li>
-        <li><strong>Ensemble</strong> — final answer = weighted average of 3 models (Elo + Dixon-Coles + LogReg). Weights shown above are learned from past seasons only.</li>
-        <li><strong>Elo rating</strong> — strength points per team (higher = stronger). Gained by winning, more for beating strong teams. Only the gap matters; home teams get ~+65 bonus.</li>
-        <li><strong>xG (e.g. 1.8 – 0.9)</strong> — expected goals over many similar matches. Not a predicted score, just chance quality.</li>
-        <li><strong>Form pills W/D/L</strong> — last 5 matches, oldest → newest (rightmost = latest).</li>
-        <li><strong>Goals For/Against (L5)</strong> — averages over last 5 games. Venue split shows scoring at home vs away specifically.</li>
-        <li><strong>Shots vs Shots on Target</strong> — attempts vs attempts on goal. On-target is the real danger signal.</li>
-        <li><strong>Scoreline matrix</strong> — % for each exact score (rows = home goals, columns = away goals). Even the likeliest score is only ~10–15%.</li>
-        <li><strong>Market / Blend / Edge</strong> (only with odds typed) — bookie odds turned into % (margin removed), 50/50 with our model. Edge = model % − market %; positive ≠ free money (injuries/team news are invisible to the model).</li>
-        <li><strong>Log-Loss &amp; Brier</strong> — backtest punishment scores, lower = better. Confident-and-wrong hurts most.</li>
-        <li><strong>ECE + Calibration curve</strong> — honesty check: when model says 60%, does it happen ~60%? Dots on the dashed line = perfect honesty.</li>
-        <li><strong>Accuracy ~53%</strong> — top pick right 53 times in 100. That is good for football (always guessing Home = ~44%).</li>
-        <li><strong>Fixtures panel</strong> — next ESPN matchday; click Predict on any row to load that pairing. <strong>Feature drivers</strong> — exact LogReg weights pushing for/against the favourite.</li>
-      </ol>
-      <p class="meta">Blind spots: injuries, lineups, motivation, and pure luck. If all models disagree on a match, treat it as a coin flip.</p>
-    </details>
-
-    <!-- Next Matchday Fixtures (ESPN live) -->
-    <section class="card">
-      <div class="section-head">
-        <h2>Next Matchday Fixtures</h2>
-        <span id="fixtures-status" class="meta">Loading upcoming fixtures…</span>
-      </div>
-      <div id="fixtures-list" class="fixtures-list"></div>
     </section>
 
     <section id="results" class="main-stack" hidden>
@@ -139,6 +137,21 @@
       </section>
     </section>
 
+    </div>
+
+    <div id="tab-fixtures" role="tabpanel" hidden>
+    <!-- Next Matchday Fixtures (ESPN live) -->
+    <section class="card">
+      <div class="section-head">
+        <h2>Next Matchday Fixtures</h2>
+        <span id="fixtures-status" class="meta">Loading upcoming fixtures…</span>
+      </div>
+      <div id="fixtures-list" class="fixtures-list"></div>
+    </section>
+
+    </div>
+
+    <div id="tab-backtest" role="tabpanel" class="main-stack" hidden>
     <!-- Backtest & Calibration -->
     <section class="card">
       <div class="section-head">
@@ -213,6 +226,7 @@
           </table>
         </div>
       </section>
+    </div>
     </div>
   </main>
   <script src="/app.js"></script>

@@ -143,6 +143,8 @@ code {
   cursor: pointer;
 }
 .theme-btn.active { background: var(--acc); color: var(--ink-on-acc); }
+.tab-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.tab-btn { border: 1px solid var(--border); padding: 0.5rem 1rem; }
 
 .card {
   background: var(--surface);

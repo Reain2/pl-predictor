@@ -56,6 +56,18 @@ function syncPredictionUrl(home, away, date) {
   window.history.replaceState(null, "", url.toString());
 }
 
+function activateTab(name) {
+  document.querySelectorAll("[data-tab]").forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+    document.getElementById("tab-" + b.dataset.tab).hidden = !on;
+  });
+}
+document.querySelectorAll("[data-tab]").forEach((b) =>
+  b.addEventListener("click", () => activateTab(b.dataset.tab))
+);
+
 function populateTeamSelects(preserveSelection = false) {
   const prevHome = homeSelect.value;
   const prevAway = awaySelect.value;
@@ -310,6 +322,7 @@ fixturesList.addEventListener("click", (e) => {
   if (has(homeSelect, btn.dataset.home)) homeSelect.value = btn.dataset.home;
   if (has(awaySelect, btn.dataset.away)) awaySelect.value = btn.dataset.away;
   predictionDate = btn.dataset.date ? btn.dataset.date.slice(0, 10) : "";
+  activateTab("predict");
   runPredict();
   resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
 });
