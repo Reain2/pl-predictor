@@ -9,9 +9,11 @@
 
 ## Data & Leakage Rules
 1. **Chronological ordering:** Sort all matches by `(date, match_id)`.
-2. **Feature window:** For match at date `t`, compute rolling features using **only** matches with `date < t`.
-3. **Promoted teams:** Initialize Elo to bottom-tier prior (e.g. `1400` vs `1500` league mean) and use league-average prior for rolling stats when `games_played < 5`.
-4. **Evaluation:** Walk-forward by season (train on seasons `1..k`, evaluate on `k+1`), reporting Log-Loss, Brier Score, and 3-class Accuracy.
+2. **Feature window:** For match at date `t`, compute rolling features (overall L5, home-only L5, away-only L5, rest days) using **only** matches with `date < t`.
+3. **Inter-season Elo regression:** At each team's first match of a new season, regress Elo 25% toward `1500.0`.
+4. **Promoted teams:** Initialize Elo to `1420.0` and blend rolling stats with league-mean priors when `games_played < 5`.
+5. **Fold-safe preprocessing:** Compute Z-score `(mean, std)` and Temperature Scaling `T` strictly from each walk-forward training fold.
+6. **Evaluation:** Walk-forward by season (train on seasons `1..k`, evaluate on `k+1`), reporting Log-Loss, Brier Score, 3-class Accuracy, and ECE (5-bin).
 
 ## Directory Layout
 ```

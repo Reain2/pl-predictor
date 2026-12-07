@@ -33,13 +33,18 @@
       <div class="grid-2" id="team-cards"></div>
       <section class="card">
         <h2>Win / Draw / Loss Probabilities</h2>
+        <p id="xg-summary" class="hint"></p>
         <div id="model-bars" class="model-list"></div>
+      </section>
+      <section class="card">
+        <h2>Why This Prediction?</h2>
+        <div id="explanation-box" class="hint"></div>
       </section>
     </section>
 
     <section class="card">
       <h2>Walk-Forward Backtest (2017–18 to Present)</h2>
-      <p class="hint">Lower Log-Loss and Brier Score = better calibrated probabilities.</p>
+      <p class="hint">Lower Log-Loss, Brier Score, and ECE = better calibrated probabilities.</p>
       <table>
         <thead>
           <tr>
@@ -48,6 +53,7 @@
             <th>Matches</th>
             <th>Log-Loss</th>
             <th>Brier</th>
+            <th>ECE</th>
             <th>Accuracy</th>
           </tr>
         </thead>

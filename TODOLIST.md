@@ -1,30 +1,21 @@
 # TODOLIST — `pl-predictor`
 
-## Phase 0: Approval & Setup
-- [x] User answers Open Questions in `PRD.md` and approves MDs
-- [x] Install/verify Rust toolchain (`rustc 1.100.1`, `cargo 1.100.1`)
-- [x] `git init` inside `pl-predictor/`, add `.gitignore`
+## Phase 0–4: MVP (Completed)
+- [x] Setup Rust toolchain, isolated git repo, and MDs
+- [x] Ingest `openfootball/england` + `football-data.co.uk` (4,180 matches each, 34 clubs)
+- [x] Leak-free rolling features + Elo + LogReg models + walk-forward eval
+- [x] Basic `axum` server + web UI + public GitHub push (`Reain2/pl-predictor`)
 
-## Phase 1: Data Ingestion & Comparison
-- [x] Inspect `openfootball/england` schema & download historical seasons (11 seasons, 4,180 matches)
-- [x] Inspect & download secondary dataset (`football-data.co.uk`, 11 seasons, 4,180 matches)
-- [x] Normalize team names across both sources (34 canonical clubs)
+## Phase 5: Calibration, Features & Explainability (Completed)
+- [x] Inter-season Elo regression (25% toward 1500)
+- [x] Home/Away split rolling L5 form + rest days feature
+- [x] Dixon-Coles Poisson model (`λ_home`, `λ_away`, `ρ` draw adjustment, top scorelines)
+- [x] Per-fold Z-score standardization + Temperature Scaling (`T`)
+- [x] Add ECE (Expected Calibration Error) + 5-bin reliability curve to metrics
+- [x] Add match outcome explanation engine (why Home/Away favored, why Draw is high/low)
+- [x] Wire explanations, expected goals, and ECE into API + minimal UI text
 
-## Phase 2: Feature Engineering (Leak-Free)
-- [x] Chronological match store sorted by date
-- [x] Rolling features (`goals_for`, `goals_against`, `shots`, `sot`, `corners`, `form`, `home_advantage`) strictly `< date`
-- [x] Promoted-team prior handling
-
-## Phase 3: Models & Evaluation
-- [x] Implement Elo-Calibrated baseline (`openfootball/england`)
-- [x] Implement `LogReg-Scores` (`openfootball/england`) and `LogReg-Stats` (`football-data.co.uk`)
-- [x] Walk-forward backtest runner outputting Log-Loss, Brier, Accuracy comparison
-
-## Phase 4: Web UI
-- [x] `axum` server with `/api/teams`, `/api/predict`, `/api/metrics`
-- [x] Clean frontend UI: team selector, H/D/A probability bars, model comparison table
-
-## Phase 5: QA & GitHub Publish
-- [x] Run unit tests + chronological leakage check + API smoke test
-- [x] Verify `git status` (no `AGENT-FILES`, no `target/`, no `data/`)
-- [ ] Create public GitHub repo `Reain2/pl-predictor` via `gh` and push
+## Phase 6: UI/UX Overhaul (Later)
+- [ ] Redesign UI/UX using `AGENT-FILES/` design system (`DESIGN-PALETTES.md`, `DESIGN-TYPOGRAPHY.md`)
+- [ ] Add interactive calibration reliability chart + scoreline heatmap
+- [ ] Improve mobile layout, team badges/search, and visual hierarchy

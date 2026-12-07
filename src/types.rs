@@ -76,6 +76,14 @@ impl Probs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalibrationBin {
+    pub bin_range: String,
+    pub avg_pred: f64,
+    pub actual_freq: f64,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelMetrics {
     pub model_name: String,
     pub dataset: String,
@@ -83,6 +91,8 @@ pub struct ModelMetrics {
     pub log_loss: f64,
     pub brier_score: f64,
     pub accuracy: f64,
+    pub ece: f64,
+    pub calibration_bins: Vec<CalibrationBin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,15 +103,23 @@ pub struct TeamSummary {
     pub recent_form: Vec<String>,
     pub avg_goals_for: f64,
     pub avg_goals_against: f64,
+    pub home_goals_for: f64,
+    pub away_goals_for: f64,
     pub avg_shots: Option<f64>,
     pub avg_sot: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PredictionResponse {
-    pub home_team: TeamSummary,
-    pub away_team: TeamSummary,
-    pub models: Vec<ModelPrediction>,
+pub struct ScorelineProb {
+    pub score: String,
+    pub prob: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchExplanation {
+    pub home_reasons: Vec<String>,
+    pub draw_reasons: Vec<String>,
+    pub away_reasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,4 +127,14 @@ pub struct ModelPrediction {
     pub model_name: String,
     pub dataset: String,
     pub probs: Probs,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PredictionResponse {
+    pub home_team: TeamSummary,
+    pub away_team: TeamSummary,
+    pub expected_goals: (f64, f64),
+    pub top_scorelines: Vec<ScorelineProb>,
+    pub explanation: MatchExplanation,
+    pub models: Vec<ModelPrediction>,
 }

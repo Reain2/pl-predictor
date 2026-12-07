@@ -32,6 +32,7 @@ async function init() {
         <td>${m.matches_evaluated}</td>
         <td>${m.log_loss.toFixed(4)}</td>
         <td>${m.brier_score.toFixed(4)}</td>
+        <td>${m.ece.toFixed(4)}</td>
         <td>${m.accuracy.toFixed(2)}%</td>
       </tr>`
     )
@@ -72,6 +73,18 @@ async function runPredict() {
   const data = await res.json();
   teamCardsEl.innerHTML =
     renderTeamCard("Home", data.home_team) + renderTeamCard("Away", data.away_team);
+
+  const xgEl = document.getElementById("xg-summary");
+  const topScores = data.top_scorelines.map((s) => `${s.score} (${pct(s.prob)})`).join(", ");
+  xgEl.textContent = `Expected Goals (Dixon-Coles): ${data.home_team.name} ${data.expected_goals[0]} – ${data.expected_goals[1]} ${data.away_team.name} | Top scorelines: ${topScores}`;
+
+  const expEl = document.getElementById("explanation-box");
+  const listHtml = (title, items) =>
+    `<div style="margin-bottom:0.6rem"><strong>${title}</strong><ul>${items.map((i) => `<li style="margin-left:1.2rem">${i}</li>`).join("")}</ul></div>`;
+  expEl.innerHTML =
+    listHtml(`${data.home_team.name} (Home) Drivers`, data.explanation.home_reasons) +
+    listHtml("Draw Drivers", data.explanation.draw_reasons) +
+    listHtml(`${data.away_team.name} (Away) Drivers`, data.explanation.away_reasons);
 
   modelBarsEl.innerHTML = data.models
     .map((m) => {

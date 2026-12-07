@@ -18,12 +18,15 @@ Predict Premier League match outcomes (**Home Win / Draw / Away Win**) with cali
    - Strictly chronological rolling stats (goals scored/conceded, shots, recent form, home advantage) computed *before* kickoff.
    - Promoted-team fallback prior for teams without prior PL history.
 3. **Models & Walk-Forward Evaluation:**
-   - Baseline: Elo + Poisson / Dixon-Coles (scores/dates only).
-   - Feature model: Multinomial Logistic Regression / Gradient Boosted or Linear model with match stats.
-   - Evaluated via walk-forward season splits (Log-Loss, Brier Score, Accuracy).
-4. **Web UI:**
-   - Pick Home Team vs Away Team -> output Win / Draw / Loss probabilities + key recent form/stats.
-   - Model & dataset comparison view (metrics per season/model).
+   - Baseline: Elo-Calibrated + **Dixon-Coles Poisson** (expected goals `λ_home`, `λ_away`, low-score draw correction `ρ`, top scorelines).
+   - Feature model: Z-score standardized Multinomial Logistic Regression + **Temperature Scaling** (`openfootball` scores vs `football-data.co.uk` stats, including Home/Away splits, rest days, inter-season Elo regression).
+   - Evaluated via walk-forward season splits (Log-Loss, Brier Score, Accuracy, **ECE / 5-bin reliability**).
+4. **Explainability:**
+   - Per-match explanation: why Home/Away is favored or losing, why Draw probability is high/low, expected goals (`λ`), and top 3 likely scorelines.
+5. **Web UI:**
+   - Pick Home Team vs Away Team -> output Win / Draw / Loss probabilities + explanations + recent form.
+   - Model & dataset comparison view (Log-Loss, Brier, Accuracy, ECE).
+   - *(UI/UX visual overhaul deferred to v2 per `TODOLIST.md`.)*
 5. **Public GitHub Repo:**
    - Isolated git repo inside `/Users/rain/Documents/GABUT/pl-predictor/` pushed to `Reain2/pl-predictor` (public).
    - Zero leakage of `/Users/rain/Documents/GABUT/AGENT-FILES/` or sibling folders.
