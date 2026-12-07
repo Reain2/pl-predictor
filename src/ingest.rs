@@ -16,7 +16,21 @@ const SEASONS: &[(&str, &str)] = &[
     ("2023-24", "2324"),
     ("2024-25", "2425"),
     ("2025-26", "2526"),
+    ("2026-27", "2627"),
 ];
+
+fn needs_refresh(path: &Path, is_current_season: bool) -> bool {
+    if !path.exists() {
+        return true;
+    }
+    if !is_current_season {
+        return false;
+    }
+    match fs::metadata(path).and_then(|m| m.modified()) {
+        Ok(mtime) => mtime.elapsed().map(|d| d.as_secs() > 6 * 3600).unwrap_or(true),
+        Err(_) => true,
+    }
+}
 
 pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<MatchRecord>), String> {
     let of_dir = data_dir.join("openfootball");
@@ -32,10 +46,12 @@ pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<Mat
     let mut of_matches = Vec::new();
     let mut fd_matches = Vec::new();
 
-    for (of_season, fd_code) in SEASONS {
+    for (idx, (of_season, fd_code)) in SEASONS.iter().enumerate() {
+        let is_current = idx + 1 == SEASONS.len();
+
         // 1. openfootball/england
         let of_path = of_dir.join(format!("{of_season}.txt"));
-        if !of_path.exists() {
+        if needs_refresh(&of_path, is_current) {
             let url = format!(
                 "https://raw.githubusercontent.com/openfootball/england/master/{of_season}/1-premierleague.txt"
             );
@@ -54,7 +70,7 @@ pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<Mat
 
         // 2. football-data.co.uk
         let fd_path = fd_dir.join(format!("{fd_code}.csv"));
-        if !fd_path.exists() {
+        if needs_refresh(&fd_path, is_current) {
             let url = format!("https://www.football-data.co.uk/mmz4281/{fd_code}/E0.csv");
             if let Ok(resp) = client.get(&url).send().await {
                 if resp.status().is_success() {

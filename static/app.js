@@ -46,9 +46,10 @@ function renderTeamCard(label, team) {
     .map((r) => `<span class="pill ${r}">${r}</span>`)
     .join("");
   const shots = team.avg_shots != null ? `${team.avg_shots} (${team.avg_sot} SoT)` : "N/A";
+  const lastDate = team.last_match_date || "N/A";
   return `<div class="card">
     <h2>${label}: ${team.name}</h2>
-    <div class="team-stat-row"><span>Elo Rating</span><strong>${team.elo}</strong></div>
+    <div class="team-stat-row"><span>Elo / Last Match</span><strong>${team.elo} (${lastDate})</strong></div>
     <div class="team-stat-row"><span>Goals For / Against (L5)</span><strong>${team.avg_goals_for} / ${team.avg_goals_against}</strong></div>
     <div class="team-stat-row"><span>Avg Shots (L5)</span><strong>${shots}</strong></div>
     <div class="form-pills">${pills}</div>

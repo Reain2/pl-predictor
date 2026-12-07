@@ -100,6 +100,7 @@ pub struct TeamSummary {
     pub name: String,
     pub elo: f64,
     pub matches_played: usize,
+    pub last_match_date: Option<String>,
     pub recent_form: Vec<String>,
     pub avg_goals_for: f64,
     pub avg_goals_against: f64,

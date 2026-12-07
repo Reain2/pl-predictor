@@ -10,6 +10,7 @@ pub fn normalize_team(raw: &str) -> String {
         "Burnley" | "Burnley FC" => "Burnley",
         "Cardiff" | "Cardiff City" | "Cardiff City FC" => "Cardiff",
         "Chelsea" | "Chelsea FC" => "Chelsea",
+        "Coventry" | "Coventry City" | "Coventry City FC" => "Coventry",
         "Crystal Palace" | "Crystal Palace FC" => "Crystal Palace",
         "Everton" | "Everton FC" => "Everton",
         "Fulham" | "Fulham FC" => "Fulham",
