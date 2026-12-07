@@ -81,12 +81,40 @@ pub fn predict_elo(home_elo: f64, away_elo: f64) -> Probs {
     Probs::normalized(p_home, p_draw, p_away)
 }
 
-pub fn predict_ensemble(elo: Probs, dc: Probs, lr: Probs) -> Probs {
+pub fn predict_ensemble(elo: Probs, dc: Probs, lr: Probs, w: [f64; 3]) -> Probs {
     Probs::normalized(
-        0.45 * elo.home + 0.30 * dc.home + 0.25 * lr.home,
-        0.45 * elo.draw + 0.30 * dc.draw + 0.25 * lr.draw,
-        0.45 * elo.away + 0.30 * dc.away + 0.25 * lr.away,
+        w[0] * elo.home + w[1] * dc.home + w[2] * lr.home,
+        w[0] * elo.draw + w[1] * dc.draw + w[2] * lr.draw,
+        w[0] * elo.away + w[1] * dc.away + w[2] * lr.away,
     )
+}
+
+pub fn fit_ensemble_weights(oof: &[(Probs, Probs, Probs, Outcome)]) -> [f64; 3] {
+    if oof.len() < 100 {
+        return [0.45, 0.30, 0.25];
+    }
+    let mut best_w = [0.45, 0.30, 0.25];
+    let mut best_loss = f64::INFINITY;
+    for i in 0..=20 {
+        for j in 0..=(20 - i) {
+            let k = 20 - i - j;
+            let w = [i as f64 * 0.05, j as f64 * 0.05, k as f64 * 0.05];
+            let mut loss = 0.0;
+            for &(p_e, p_d, p_l, y) in oof {
+                let p = predict_ensemble(p_e, p_d, p_l, w).as_array();
+                loss -= p[y.index()].max(1e-9).ln();
+            }
+            if loss < best_loss {
+                best_loss = loss;
+                best_w = w;
+            }
+        }
+    }
+    [
+        (best_w[0] * 100.0).round() / 100.0,
+        (best_w[1] * 100.0).round() / 100.0,
+        (best_w[2] * 100.0).round() / 100.0,
+    ]
 }
 
 #[derive(Debug, Clone)]
@@ -404,6 +432,7 @@ pub fn evaluate_and_train_stats(
     ModelMetrics,
     ModelMetrics,
     ModelMetrics,
+    [f64; 3],
     SoftmaxModel<13>,
     FeatureTracker,
 ) {
@@ -425,6 +454,7 @@ pub fn evaluate_and_train_stats(
     let mut ens_eval = EvalAccumulator::new();
     let mut lr_eval = EvalAccumulator::new();
     let mut mkt_eval = EvalAccumulator::new();
+    let mut oof_history: Vec<(Probs, Probs, Probs, Outcome)> = Vec::new();
 
     for season in seasons.iter().skip(2) {
         let train: Vec<([f64; 13], Outcome)> = rows
@@ -435,28 +465,36 @@ pub fn evaluate_and_train_stats(
         let mut model = SoftmaxModel::<13>::new();
         model.fit(&train, 300, 0.15, 1e-2);
 
+        // Learn simplex weights strictly from prior seasons' out-of-fold predictions
+        let w = fit_ensemble_weights(&oof_history);
+        let mut season_oof = Vec::new();
+
         for r in rows.iter().filter(|r| &r.0 == season) {
             let p_elo = predict_elo(r.2 .0, r.2 .1);
             let (p_dc, _, _) = predict_dixon_coles(r.3 .0, r.3 .1);
             let p_lr = model.predict(&r.1);
-            let p_ens = predict_ensemble(p_elo, p_dc, p_lr);
+            let p_ens = predict_ensemble(p_elo, p_dc, p_lr, w);
 
             ens_eval.record(&r.0, p_ens, r.5);
             lr_eval.record(&r.0, p_lr, r.5);
             if let Some(mp) = r.4 {
                 mkt_eval.record(&r.0, mp, r.5);
             }
+            season_oof.push((p_elo, p_dc, p_lr, r.5));
         }
+        oof_history.extend(season_oof);
     }
 
+    let final_weights = fit_ensemble_weights(&oof_history);
     let full_train: Vec<([f64; 13], Outcome)> = rows.iter().map(|r| (r.1, r.5)).collect();
     let mut final_model = SoftmaxModel::<13>::new();
     final_model.fit(&full_train, 350, 0.15, 1e-2);
 
     (
-        ens_eval.finish("Ensemble (Elo+DC+LogReg)", dataset_name),
+        ens_eval.finish("Ensemble (Learned Elo+DC+LR)", dataset_name),
         lr_eval.finish("LogReg-Stats (Z+Temp)", dataset_name),
         mkt_eval.finish("Market Odds (Benchmark)", dataset_name),
+        final_weights,
         final_model,
         tracker,
     )
@@ -598,5 +636,15 @@ mod tests {
         let p_away = m.predict(&[-2.0, 0.0]);
         assert!(p_home.home > p_home.away);
         assert!(p_away.away > p_away.home);
+    }
+
+    #[test]
+    fn ensemble_weight_search_prefers_accurate_model() {
+        let good = Probs::normalized(0.85, 0.10, 0.05);
+        let bad = Probs::normalized(0.20, 0.40, 0.40);
+        let oof: Vec<_> = (0..120).map(|_| (bad, good, bad, Outcome::Home)).collect();
+        let w = fit_ensemble_weights(&oof);
+        assert!((w[0] + w[1] + w[2] - 1.0).abs() < 1e-6);
+        assert!(w[1] >= 0.9);
     }
 }

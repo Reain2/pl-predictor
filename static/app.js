@@ -12,11 +12,39 @@ const calModelSelect = document.getElementById("cal-model-select");
 const seasonModelSelect = document.getElementById("season-model-select");
 const calChartEl = document.getElementById("cal-chart");
 const seasonBody = document.getElementById("season-body");
+const historicalToggle = document.getElementById("historical-toggle");
+const oddHInput = document.getElementById("odd-h");
+const oddDInput = document.getElementById("odd-d");
+const oddAInput = document.getElementById("odd-a");
+const marketCard = document.getElementById("market-card");
+const marketGrid = document.getElementById("market-grid");
 
 let allMetrics = [];
+let teamsData = { active: [], all: [] };
 
 function pct(v) {
   return `${(v * 100).toFixed(1)}%`;
+}
+
+function populateTeamSelects(preserveSelection = false) {
+  const prevHome = homeSelect.value;
+  const prevAway = awaySelect.value;
+  const list = historicalToggle.checked ? teamsData.all : teamsData.active;
+
+  homeSelect.innerHTML = "";
+  awaySelect.innerHTML = "";
+  list.forEach((t) => {
+    homeSelect.add(new Option(t, t));
+    awaySelect.add(new Option(t, t));
+  });
+
+  if (preserveSelection && list.includes(prevHome) && list.includes(prevAway)) {
+    homeSelect.value = prevHome;
+    awaySelect.value = prevAway;
+  } else {
+    if (list.includes("Arsenal")) homeSelect.value = "Arsenal";
+    if (list.includes("Chelsea")) awaySelect.value = "Chelsea";
+  }
 }
 
 // Theme switcher (Dark / Light / Sepia from AGENT-FILES/DESIGN-PALETTES.md)
@@ -31,30 +59,14 @@ document.querySelectorAll("[data-theme-set]").forEach((btn) => {
 });
 
 async function loadMetricsAndTeams(preserveSelection = false) {
-  const prevHome = homeSelect.value;
-  const prevAway = awaySelect.value;
-
   const [teamsRes, metricsRes] = await Promise.all([
     fetch("/api/teams"),
     fetch("/api/metrics"),
   ]);
-  const teams = await teamsRes.json();
+  teamsData = await teamsRes.json();
   allMetrics = await metricsRes.json();
 
-  homeSelect.innerHTML = "";
-  awaySelect.innerHTML = "";
-  teams.forEach((t) => {
-    homeSelect.add(new Option(t, t));
-    awaySelect.add(new Option(t, t));
-  });
-
-  if (preserveSelection && teams.includes(prevHome) && teams.includes(prevAway)) {
-    homeSelect.value = prevHome;
-    awaySelect.value = prevAway;
-  } else {
-    if (teams.includes("Arsenal")) homeSelect.value = "Arsenal";
-    if (teams.includes("Chelsea")) awaySelect.value = "Chelsea";
-  }
+  populateTeamSelects(preserveSelection);
 
   metricsBody.innerHTML = allMetrics
     .map((m, i) => {
@@ -175,7 +187,13 @@ async function runPredict() {
   statusMsg.hidden = true;
   const home = homeSelect.value;
   const away = awaySelect.value;
-  const res = await fetch(`/api/predict?home=${encodeURIComponent(home)}&away=${encodeURIComponent(away)}`);
+  const params = new URLSearchParams({ home, away });
+  if (oddHInput.value && oddDInput.value && oddAInput.value) {
+    params.set("odd_h", oddHInput.value);
+    params.set("odd_d", oddDInput.value);
+    params.set("odd_a", oddAInput.value);
+  }
+  const res = await fetch(`/api/predict?${params.toString()}`);
   if (!res.ok) {
     statusMsg.textContent = await res.text();
     statusMsg.hidden = false;
@@ -186,8 +204,37 @@ async function runPredict() {
   const ens = data.models[0].probs;
   const best = Math.max(ens.home, ens.draw, ens.away);
 
+  const [wElo, wDc, wLr] = data.ensemble_weights || [0.45, 0.3, 0.25];
+  document.getElementById("weights-meta").textContent =
+    `Walk-forward learned weights: Elo ${Math.round(wElo * 100)}% · Dixon-Coles ${Math.round(wDc * 100)}% · LogReg ${Math.round(wLr * 100)}%`;
+
   document.getElementById("xg-badge").textContent =
     `xG: ${data.home_team.name} ${data.expected_goals[0]} – ${data.expected_goals[1]} ${data.away_team.name}`;
+
+  if (data.market_blend) {
+    const mb = data.market_blend;
+    const fmtEdge = (e) => {
+      const sign = e >= 0 ? "+" : "";
+      const cls = e >= 0 ? "edge-pos" : "edge-neg";
+      return `<span class="${cls}">${sign}${(e * 100).toFixed(1)}%</span>`;
+    };
+    marketGrid.innerHTML = [
+      { label: `${data.home_team.name} (H)`, m: mb.market.home, b: mb.blend.home, e: mb.edge_home },
+      { label: "Draw (D)", m: mb.market.draw, b: mb.blend.draw, e: mb.edge_draw },
+      { label: `${data.away_team.name} (A)`, m: mb.market.away, b: mb.blend.away, e: mb.edge_away },
+    ]
+      .map(
+        (x) => `<div class="kpi-box">
+          <div class="kpi-label">${x.label}</div>
+          <div class="kpi-val">${pct(x.b)}</div>
+          <div class="meta">Market: ${pct(x.m)} · Edge: ${fmtEdge(x.e)}</div>
+        </div>`
+      )
+      .join("");
+    marketCard.hidden = false;
+  } else {
+    marketCard.hidden = true;
+  }
 
   document.getElementById("ensemble-kpis").innerHTML = [
     { label: `${data.home_team.name} Win (H)`, val: ens.home },
@@ -268,6 +315,10 @@ swapBtn.addEventListener("click", () => {
 });
 
 predictBtn.addEventListener("click", runPredict);
+historicalToggle.addEventListener("change", () => {
+  populateTeamSelects(true);
+  runPredict();
+});
 calModelSelect.addEventListener("change", () =>
   renderCalibrationChart(allMetrics[calModelSelect.selectedIndex])
 );
@@ -285,7 +336,7 @@ refreshBtn.addEventListener("click", async () => {
     const info = await res.json();
     await loadMetricsAndTeams(true);
     await runPredict();
-    statusMsg.textContent = `Refreshed: ${info.football_data_matches} matches across ${info.teams} clubs.`;
+    statusMsg.textContent = `Refreshed: ${info.football_data_matches} matches (${info.active_teams} active clubs, latest match ${info.latest_match_date}).`;
     statusMsg.hidden = false;
   } catch (err) {
     statusMsg.textContent = `Refresh failed: ${err.message}`;

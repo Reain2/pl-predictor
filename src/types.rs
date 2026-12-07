@@ -153,6 +153,21 @@ pub struct ModelPrediction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamsResponse {
+    pub active: Vec<String>,
+    pub all: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketBlend {
+    pub market: Probs,
+    pub blend: Probs,
+    pub edge_home: f64,
+    pub edge_draw: f64,
+    pub edge_away: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PredictionResponse {
     pub home_team: TeamSummary,
     pub away_team: TeamSummary,
@@ -161,5 +176,7 @@ pub struct PredictionResponse {
     pub scoreline_grid: Vec<Vec<f64>>,
     pub h2h: Vec<H2HMatch>,
     pub explanation: MatchExplanation,
+    pub ensemble_weights: [f64; 3],
+    pub market_blend: Option<MarketBlend>,
     pub models: Vec<ModelPrediction>,
 }

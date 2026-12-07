@@ -1,6 +1,7 @@
 use crate::teams::normalize_team;
 use crate::types::{MatchRecord, Probs};
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate, Utc};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -94,7 +95,157 @@ pub async fn load_datasets(
     of_matches.sort_by_key(|m| m.date);
     fd_matches.sort_by_key(|m| m.date);
 
+    // 3. Gap-fill recent completed matches newer than football-data.co.uk via ESPN public scoreboard
+    let current_season = SEASONS.last().map(|s| s.0).unwrap_or("2026-27");
+    if let Some(max_fd_date) = fd_matches.last().map(|m| m.date) {
+        let espn_cache = data_dir.join("espn_recent.json");
+        let espn_matches = load_espn_gap(
+            &client,
+            &espn_cache,
+            current_season,
+            max_fd_date,
+            force_refresh,
+        )
+        .await;
+        let existing: HashSet<(NaiveDate, String, String)> = fd_matches
+            .iter()
+            .filter(|m| m.date >= max_fd_date)
+            .map(|m| (m.date, m.home_team.clone(), m.away_team.clone()))
+            .collect();
+        let mut added = 0usize;
+        for m in espn_matches {
+            if m.date > max_fd_date
+                && !existing.contains(&(m.date, m.home_team.clone(), m.away_team.clone()))
+            {
+                fd_matches.push(m);
+                added += 1;
+            }
+        }
+        if added > 0 {
+            fd_matches.sort_by_key(|m| m.date);
+            println!("Appended {added} live completed matches from ESPN scoreboard.");
+        }
+    }
+
     Ok((of_matches, fd_matches))
+}
+
+async fn load_espn_gap(
+    client: &reqwest::Client,
+    cache_path: &Path,
+    season: &str,
+    after_date: NaiveDate,
+    force_refresh: bool,
+) -> Vec<MatchRecord> {
+    if !force_refresh && !needs_refresh(cache_path, true) {
+        if let Ok(text) = fs::read_to_string(cache_path) {
+            if let Ok(cached) = serde_json::from_str::<Vec<MatchRecord>>(&text) {
+                return cached;
+            }
+        }
+    }
+
+    let today = Utc::now().date_naive();
+    if today <= after_date {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    let mut day = after_date + Duration::days(1);
+    let max_days = 14;
+    let mut checked = 0;
+    while day <= today && checked < max_days {
+        let ymd = day.format("%Y%m%d");
+        let url = format!(
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={ymd}"
+        );
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(text) = resp.text().await {
+                    out.extend(parse_espn_scoreboard(season, &text));
+                }
+            }
+        }
+        day += Duration::days(1);
+        checked += 1;
+    }
+
+    if let Ok(json) = serde_json::to_string(&out) {
+        let _ = fs::write(cache_path, json);
+    }
+    out
+}
+
+pub fn parse_espn_scoreboard(season: &str, body: &str) -> Vec<MatchRecord> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(events) = val.get("events").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ev in events {
+        let completed = ev
+            .pointer("/status/type/completed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !completed {
+            continue;
+        }
+        let Some(date_str) = ev.get("date").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(date) = date_str
+            .get(..10)
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+        else {
+            continue;
+        };
+        let Some(comps) = ev
+            .pointer("/competitions/0/competitors")
+            .and_then(|v| v.as_array())
+        else {
+            continue;
+        };
+        let (mut home, mut away, mut hg, mut ag) = (None, None, None, None);
+        for c in comps {
+            let side = c.get("homeAway").and_then(|v| v.as_str()).unwrap_or("");
+            let name = c.pointer("/team/displayName").and_then(|v| v.as_str());
+            let score = c
+                .get("score")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<u8>().ok());
+            if side == "home" {
+                home = name.map(normalize_team);
+                hg = score;
+            } else if side == "away" {
+                away = name.map(normalize_team);
+                ag = score;
+            }
+        }
+        if let (Some(home_team), Some(away_team), Some(home_goals), Some(away_goals)) =
+            (home, away, hg, ag)
+        {
+            out.push(MatchRecord {
+                season: season.to_string(),
+                date,
+                home_team,
+                away_team,
+                home_goals,
+                away_goals,
+                home_shots: None,
+                away_shots: None,
+                home_sot: None,
+                away_sot: None,
+                home_corners: None,
+                away_corners: None,
+                home_xg: None,
+                away_xg: None,
+                market_probs: None,
+            });
+        }
+    }
+    out
 }
 
 fn month_num(m: &str) -> Option<u32> {

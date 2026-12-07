@@ -200,6 +200,29 @@ button:hover { filter: brightness(1.06); }
 button:disabled { cursor: wait; }
 
 .status-msg { margin-top: 0.75rem; font-size: 0.9rem; font-weight: 600; color: var(--acc-ink); }
+.options-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.check-label { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.875rem; color: var(--ink-sub); cursor: pointer; }
+.odds-inputs { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.odds-inputs input {
+  width: 120px;
+  background: var(--surface-alt);
+  color: var(--ink-dom);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.85rem;
+}
+.edge-pos { color: var(--win-ink); font-weight: 700; }
+.edge-neg { color: var(--loss-ink); font-weight: 700; }
 
 .badge {
   background: var(--surface-alt);

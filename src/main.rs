@@ -22,16 +22,21 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_http::services::ServeDir;
-use types::{H2HMatch, MatchRecord, ModelMetrics, ModelPrediction, PredictionResponse};
+use types::{
+    H2HMatch, MarketBlend, MatchRecord, ModelMetrics, ModelPrediction, PredictionResponse, Probs,
+    TeamsResponse,
+};
 
 struct AppState {
-    teams: Vec<String>,
+    active_teams: Vec<String>,
+    all_teams: Vec<String>,
     metrics: Vec<ModelMetrics>,
     fd_matches: Vec<MatchRecord>,
-    of_tracker: FeatureTracker,
     fd_tracker: FeatureTracker,
     of_lr: SoftmaxModel<9>,
     fd_lr: SoftmaxModel<13>,
+    ensemble_weights: [f64; 3],
+    latest_match_date: String,
 }
 
 type SharedState = Arc<RwLock<AppState>>;
@@ -40,33 +45,44 @@ type SharedState = Arc<RwLock<AppState>>;
 struct PredictQuery {
     home: String,
     away: String,
+    odd_h: Option<f64>,
+    odd_d: Option<f64>,
+    odd_a: Option<f64>,
 }
 
 #[derive(Serialize)]
 struct RefreshResponse {
-    openfootball_matches: usize,
     football_data_matches: usize,
-    teams: usize,
+    active_teams: usize,
+    latest_match_date: String,
 }
 
 async fn build_state(force_refresh: bool) -> Result<AppState, String> {
     let (of_matches, fd_matches) = ingest::load_datasets(Path::new("data"), force_refresh).await?;
+    let latest_match_date = fd_matches
+        .last()
+        .map(|m| m.date.to_string())
+        .unwrap_or_else(|| "N/A".into());
     println!(
-        "Loaded {} openfootball matches, {} football-data matches.",
+        "Loaded {} openfootball matches, {} football-data+live matches (latest: {}).",
         of_matches.len(),
-        fd_matches.len()
+        fd_matches.len(),
+        latest_match_date
     );
 
-    let (m_elo, m_dc, m_of_lr, of_lr, of_tracker) =
+    let (m_elo, m_dc, m_of_lr, of_lr, _of_tracker) =
         evaluate_and_train_scores(&of_matches, "openfootball/england");
-    let (m_ens, m_fd_lr, m_mkt, fd_lr, fd_tracker) =
-        evaluate_and_train_stats(&fd_matches, "football-data.co.uk");
+    let (m_ens, m_fd_lr, m_mkt, ensemble_weights, fd_lr, fd_tracker) =
+        evaluate_and_train_stats(&fd_matches, "football-data + live");
 
     let metrics = vec![m_ens, m_elo, m_dc, m_of_lr, m_fd_lr, m_mkt];
-    println!("\n=== Walk-Forward Backtest (2017-18 to present) ===");
+    println!(
+        "\n=== Walk-Forward Backtest (2017-18 to present) | Learned Ensemble Weights: Elo={:.2}, DC={:.2}, LR={:.2} ===",
+        ensemble_weights[0], ensemble_weights[1], ensemble_weights[2]
+    );
     for m in &metrics {
         println!(
-            "{:<26} | {:<21} | n={:<4} | LogLoss={:.4} | Brier={:.4} | ECE={:.4} | Acc={:.2}%",
+            "{:<30} | {:<21} | n={:<4} | LogLoss={:.4} | Brier={:.4} | ECE={:.4} | Acc={:.2}%",
             m.model_name,
             m.dataset,
             m.matches_evaluated,
@@ -77,27 +93,37 @@ async fn build_state(force_refresh: bool) -> Result<AppState, String> {
         );
     }
 
-    let mut team_set = BTreeSet::new();
+    let current_season = fd_matches
+        .last()
+        .map(|m| m.season.as_str())
+        .unwrap_or("2026-27");
+    let mut all_set = BTreeSet::new();
+    let mut active_set = BTreeSet::new();
     for m in &fd_matches {
-        team_set.insert(m.home_team.clone());
-        team_set.insert(m.away_team.clone());
+        all_set.insert(m.home_team.clone());
+        all_set.insert(m.away_team.clone());
+        if m.season == current_season {
+            active_set.insert(m.home_team.clone());
+            active_set.insert(m.away_team.clone());
+        }
     }
-    let teams: Vec<String> = team_set.into_iter().collect();
 
     Ok(AppState {
-        teams,
+        active_teams: active_set.into_iter().collect(),
+        all_teams: all_set.into_iter().collect(),
         metrics,
         fd_matches,
-        of_tracker,
         fd_tracker,
         of_lr,
         fd_lr,
+        ensemble_weights,
+        latest_match_date,
     })
 }
 
 #[tokio::main]
 async fn main() {
-    println!("Loading Premier League datasets (openfootball + football-data.co.uk)...");
+    println!("Loading Premier League datasets (openfootball + football-data.co.uk + ESPN live)...");
     let state: SharedState = Arc::new(RwLock::new(
         build_state(false).await.expect("Failed to load datasets"),
     ));
@@ -116,8 +142,12 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn get_teams(State(state): State<SharedState>) -> Json<Vec<String>> {
-    Json(state.read().await.teams.clone())
+async fn get_teams(State(state): State<SharedState>) -> Json<TeamsResponse> {
+    let st = state.read().await;
+    Json(TeamsResponse {
+        active: st.active_teams.clone(),
+        all: st.all_teams.clone(),
+    })
 }
 
 async fn get_metrics(State(state): State<SharedState>) -> Json<Vec<ModelMetrics>> {
@@ -131,9 +161,9 @@ async fn post_refresh(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let resp = RefreshResponse {
-        openfootball_matches: new_state.metrics.get(1).map(|m| m.matches_evaluated).unwrap_or(0),
         football_data_matches: new_state.fd_matches.len(),
-        teams: new_state.teams.len(),
+        active_teams: new_state.active_teams.len(),
+        latest_match_date: new_state.latest_match_date.clone(),
     };
     *state.write().await = new_state;
     Ok(Json(resp))
@@ -152,20 +182,35 @@ async fn get_predict(
 
     let st = state.read().await;
 
-    // Freshest football-data tracker for Ensemble + Dixon-Coles + Stats
-    let (fd_h_elo, fd_a_elo) = st.fd_tracker.elos(&q.home, &q.away);
-    let fd_elo_probs = predict_elo(fd_h_elo, fd_a_elo);
+    // All live models run on the freshest merged tracker (football-data.co.uk + ESPN live)
+    let (h_elo, a_elo) = st.fd_tracker.elos(&q.home, &q.away);
+    let elo_probs = predict_elo(h_elo, a_elo);
     let (lam_h, lam_a) = st.fd_tracker.expected_goals(&q.home, &q.away);
     let (dc_probs, top_scorelines, scoreline_grid) = predict_dixon_coles(lam_h, lam_a);
     let fd_feat = st.fd_tracker.extract_stat_features(&q.home, &q.away, None);
     let fd_probs = st.fd_lr.predict(&fd_feat);
-    let ens_probs = predict_ensemble(fd_elo_probs, dc_probs, fd_probs);
+    let score_feat = st.fd_tracker.extract_score_features(&q.home, &q.away, None);
+    let score_probs = st.of_lr.predict(&score_feat);
+    let ens_probs = predict_ensemble(elo_probs, dc_probs, fd_probs, st.ensemble_weights);
 
-    // openfootball models for comparison
-    let (of_h_elo, of_a_elo) = st.of_tracker.elos(&q.home, &q.away);
-    let of_elo_probs = predict_elo(of_h_elo, of_a_elo);
-    let of_feat = st.of_tracker.extract_score_features(&q.home, &q.away, None);
-    let of_probs = st.of_lr.predict(&of_feat);
+    let market_blend = match (q.odd_h, q.odd_d, q.odd_a) {
+        (Some(oh), Some(od), Some(oa)) if oh > 1.0 && od > 1.0 && oa > 1.0 => {
+            let market = Probs::normalized(1.0 / oh, 1.0 / od, 1.0 / oa);
+            let blend = Probs::normalized(
+                0.5 * ens_probs.home + 0.5 * market.home,
+                0.5 * ens_probs.draw + 0.5 * market.draw,
+                0.5 * ens_probs.away + 0.5 * market.away,
+            );
+            Some(MarketBlend {
+                market,
+                blend,
+                edge_home: ((ens_probs.home - market.home) * 1000.0).round() / 1000.0,
+                edge_draw: ((ens_probs.draw - market.draw) * 1000.0).round() / 1000.0,
+                edge_away: ((ens_probs.away - market.away) * 1000.0).round() / 1000.0,
+            })
+        }
+        _ => None,
+    };
 
     let home_summary = st.fd_tracker.summary(&q.home);
     let away_summary = st.fd_tracker.summary(&q.away);
@@ -204,31 +249,33 @@ async fn get_predict(
         scoreline_grid,
         h2h,
         explanation,
+        ensemble_weights: st.ensemble_weights,
+        market_blend,
         models: vec![
             ModelPrediction {
-                model_name: "Ensemble (Elo+DC+LogReg)".into(),
-                dataset: "football-data.co.uk".into(),
+                model_name: "Ensemble (Learned Elo+DC+LR)".into(),
+                dataset: "football-data + live".into(),
                 probs: ens_probs,
             },
             ModelPrediction {
+                model_name: "Elo-Calibrated".into(),
+                dataset: "football-data + live".into(),
+                probs: elo_probs,
+            },
+            ModelPrediction {
                 model_name: "Dixon-Coles Poisson".into(),
-                dataset: "football-data.co.uk".into(),
+                dataset: "football-data + live".into(),
                 probs: dc_probs,
             },
             ModelPrediction {
                 model_name: "LogReg-Stats (Z+Temp)".into(),
-                dataset: "football-data.co.uk".into(),
+                dataset: "football-data + live".into(),
                 probs: fd_probs,
             },
             ModelPrediction {
-                model_name: "Elo-Calibrated".into(),
-                dataset: "openfootball/england".into(),
-                probs: of_elo_probs,
-            },
-            ModelPrediction {
                 model_name: "LogReg-Scores (Z+Temp)".into(),
-                dataset: "openfootball/england".into(),
-                probs: of_probs,
+                dataset: "football-data + live".into(),
+                probs: score_probs,
             },
         ],
     }))

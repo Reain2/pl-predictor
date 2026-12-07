@@ -38,6 +38,18 @@
         </div>
         <button id="predict-btn" type="button" class="btn-accent">Predict Match</button>
       </div>
+      <div class="options-row">
+        <label class="check-label">
+          <input id="historical-toggle" type="checkbox" />
+          Include historical relegated clubs (35 total)
+        </label>
+        <div class="odds-inputs">
+          <span class="meta">Optional decimal odds:</span>
+          <input id="odd-h" type="number" step="0.01" min="1.01" placeholder="Home (e.g. 1.85)" aria-label="Home decimal odds" />
+          <input id="odd-d" type="number" step="0.01" min="1.01" placeholder="Draw (e.g. 3.60)" aria-label="Draw decimal odds" />
+          <input id="odd-a" type="number" step="0.01" min="1.01" placeholder="Away (e.g. 4.20)" aria-label="Away decimal odds" />
+        </div>
+      </div>
       <div id="status-msg" class="status-msg" hidden></div>
     </section>
 
@@ -45,11 +57,23 @@
       <!-- Ensemble Hero -->
       <section class="card ensemble-card">
         <div class="section-head">
-          <h2>Ensemble Forecast</h2>
+          <div>
+            <h2>Ensemble Forecast</h2>
+            <p id="weights-meta" class="meta"></p>
+          </div>
           <span id="xg-badge" class="badge"></span>
         </div>
         <div id="ensemble-kpis" class="kpi-grid"></div>
         <div id="top-scorelines" class="scoreline-chips"></div>
+      </section>
+
+      <!-- Optional Market Blend & Value Edge -->
+      <section id="market-card" class="card" hidden>
+        <div class="section-head">
+          <h2>Market Blend &amp; Value Edge</h2>
+          <span class="meta">Vig-removed bookmaker implied vs Learned Ensemble (50/50 blend)</span>
+        </div>
+        <div id="market-grid" class="kpi-grid"></div>
       </section>
 
       <!-- Team Cards -->

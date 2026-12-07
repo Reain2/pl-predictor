@@ -18,3 +18,10 @@
 - [x] Apply `DESIGN-TYPOGRAPHY.md` (`clamp()` scale, strong weight contrast, zero opacity-muted text)
 - [x] Build 5-bin Calibration Reliability SVG chart + 5x5 Scoreline Heatmap + H2H panel + Season Breakdown view
 - [x] Add Refresh Data button + clean mobile layout
+
+## Phase 8: Live Gap-Fill, Active Filter, Market Blend & Learned Ensemble (Completed)
+- [x] Fill `football-data.co.uk` matchday lag via ESPN public PL scoreboard (`dates=YYYYMMDD`) + run all live models on freshest merged tracker
+- [x] Filter team dropdown to 20 active `2026-27` clubs by default (with historical toggle)
+- [x] Add optional pre-match decimal odds (`odd_h`/`odd_d`/`odd_a`) -> vig-removed market implied, 50/50 blend, and value edge
+- [x] Optimize Ensemble simplex weights `(w_elo, w_dc, w_lr)` walk-forward on prior out-of-fold predictions
+
