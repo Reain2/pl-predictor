@@ -7,6 +7,8 @@
 - `model::tests::elo_and_dc_probs_sum_to_one` — PASS
 - `model::tests::softmax_learns_separable_pattern` — PASS
 - `model::tests::ensemble_weight_search_prefers_accurate_model` — PASS
+- `model::tests::attribution_pushes_toward_argmax_class` — PASS
+- `ingest::tests::parses_upcoming_espn_fixtures_only` — PASS
 
 ## Walk-Forward Backtest (`2017-18` to `2026-27`, verified 2026-12-07)
 Datasets: `openfootball/england` (4,240 matches), `football-data.co.uk` + ESPN live scoreboard (4,320 matches, through `2026-12-06`).
@@ -26,3 +28,7 @@ Learned walk-forward Ensemble weights: `Elo=0.45`, `Dixon-Coles=0.30`, `LogReg=0
 - `GET /api/metrics` — 200 OK (6 models with 5-bin calibration + per-season breakdown)
 - `GET /api/predict?home=Arsenal&away=Chelsea&odd_h=1.85&odd_d=3.60&odd_a=4.20` — 200 OK (Arsenal last `2026-12-06`, Chelsea last `2026-12-05`, `ensemble_weights`, `market_blend`, 5x5 grid, H2H, explanations)
 - `POST /api/refresh` — 200 OK
+- `GET /api/fixtures` — 200 OK (10 upcoming ESPN fixtures verified 2026-12-07, e.g. Fulham vs Brentford 2026-12-12)
+- `GET /api/predict?...&odd_*` — includes `attribution` (13 LogReg-Stats features, sorted by |impact|; Elo gap top for Arsenal vs Chelsea)
+- `GET /api/metrics` — `season_metrics` now include `brier_score`; new `outcome_breakdown` (Ensemble: Home Wins n=1568 Acc 81.95%, Draws n=841 Acc 0.0% AvgProb 24.48%, Away Wins n=1151 Acc 53.17%)
+- Frontend — `node --check static/app.js` OK; homepage serves fixtures list, attribution, trend, bias table, betslip (localStorage) panels

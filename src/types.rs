@@ -91,7 +91,32 @@ pub struct SeasonMetric {
     pub season: String,
     pub matches: usize,
     pub log_loss: f64,
+    pub brier_score: f64,
     pub accuracy: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OutcomeMetric {
+    pub outcome: String,
+    pub matches: usize,
+    pub accuracy: f64,
+    pub log_loss: f64,
+    pub brier_score: f64,
+    pub avg_prob_on_outcome: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeatureImpact {
+    pub feature: String,
+    pub impact: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fixture {
+    pub date: String,
+    pub home_team: String,
+    pub away_team: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +130,7 @@ pub struct ModelMetrics {
     pub ece: f64,
     pub calibration_bins: Vec<CalibrationBin>,
     pub season_metrics: Vec<SeasonMetric>,
+    pub outcome_breakdown: Vec<OutcomeMetric>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +202,7 @@ pub struct PredictionResponse {
     pub scoreline_grid: Vec<Vec<f64>>,
     pub h2h: Vec<H2HMatch>,
     pub explanation: MatchExplanation,
+    pub attribution: Vec<FeatureImpact>,
     pub ensemble_weights: [f64; 3],
     pub market_blend: Option<MarketBlend>,
     pub models: Vec<ModelPrediction>,

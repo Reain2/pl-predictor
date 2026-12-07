@@ -25,11 +25,11 @@
 - [x] Add optional pre-match decimal odds (`odd_h`/`odd_d`/`odd_a`) -> vig-removed market implied, 50/50 blend, and value edge
 - [x] Optimize Ensemble simplex weights `(w_elo, w_dc, w_lr)` walk-forward on prior out-of-fold predictions
 
-## Phase 9: Beginner UX, Fixtures, Betslip & Drift Diagnostics (Planned)
+## Phase 9: Beginner UX, Fixtures, Betslip & Drift Diagnostics (Completed)
 - [x] Beginner Guide: plain-English `GUIDE.md` + in-app explainer for every indicator (Elo, xG, Log-Loss, ECE, Edge, …) — keep in sync as UI grows
-- [ ] Next Matchday Fixtures Panel (`ESPN` live): list upcoming `2026-27` fixtures with 1-click predict per pairing
-- [ ] My Betslip Tracker (local browser storage): enter bets (match, pick, stake, odds) -> Kelly stake, expected value vs `Market Blend`, accumulated P&L vs 50/50 blend benchmark
-- [ ] Season-to-Date Model Form Trend Chart: cumulative Log-Loss/Brier by season to detect model drift early
-- [ ] Home/Away Bias Report: accuracy + calibration split by Home Wins / Draws / Away Wins
-- [ ] Advanced Explainability: exact per-feature log-odds attribution replacing heuristic explanations in `explain_match`
+- [x] Next Matchday Fixtures Panel (`ESPN` live): list upcoming `2026-27` fixtures with 1-click predict per pairing (`GET /api/fixtures`, next 8 days, loaded at build/refresh)
+- [x] My Betslip Tracker (local browser storage): enter bets (match, pick, stake, odds) -> quarter-capped Kelly stake, expected value vs `Market Blend`, accumulated expected/settled P&L vs 50/50 blend benchmark
+- [x] Season-to-Date Model Form Trend Chart: cumulative Log-Loss/Brier by season (weighted by matches) to detect model drift early
+- [x] Home/Away Bias Report: accuracy + calibration split by Home Wins / Draws / Away Wins (`outcome_breakdown` in `/api/metrics`)
+- [x] Advanced Explainability: exact per-feature log-odds attribution from LogReg-Stats weights (`attribution` in `/api/predict`; heuristic prose kept, now backed by numbers)
 

@@ -110,8 +110,9 @@ match as uncertain — the model is telling you it does not know.
 
 ### Why This Prediction?
 Plain-English reasons per outcome: Elo gap, home/away scoring splits, leaky defences (conceding),
-shot-quality edge, and why the draw % is high/low (even teams, low total xG). Heuristic explanations
-today; exact per-feature attribution is planned (Phase 9 in `TODOLIST.md`).
+shot-quality edge, and why the draw % is high/low (even teams, low total xG). Below it, **Exact Feature
+Drivers** bars show the LogReg-Stats model's real maths: each feature's weight × this match's value,
+as log-odds pushing toward (+) or against (−) the favourite. Orange = toward favourite, blue = against.
 
 ### Last 5 Head-to-Head (H2H)
 Previous meetings between these two clubs with dates/scores. Useful story context, weak predictor:
@@ -133,7 +134,7 @@ Only appears if you type all three decimal odds (e.g. Home 1.85, Draw 3.60, Away
   - **+13.5% green** → model rates the outcome *higher* than bookies. Possible value — or the model
     is wrong / odds already moved / a star is injured (model cannot see team news). Investigate, don't celebrate.
   - **Negative red** → bookies rate it higher than the model.
-- Edge-positive is **not** free money. Staking rules belong to the planned Betslip Tracker (Phase 9).
+- Edge-positive is **not** free money. The Betslip Tracker (Section 10) only *calculates* Kelly/EV hints — it never places bets.
 
 ---
 
@@ -158,7 +159,7 @@ seasons** (walk-forward). No peeking at the future ("leak-free"). ~3,500 matches
 
 ### Season-by-Season Breakdown
 Same scores split per season, so one freak season cannot hide. Watch for a model decaying over
-seasons (drift) — that trend chart is planned in Phase 9.
+seasons (drift) — see the cumulative trend chart and bias report in Section 10.
 
 ---
 
@@ -192,6 +193,30 @@ seasons (drift) — that trend chart is planned in Phase 9.
 - Draws are structurally hard to predict; a model can be well-calibrated yet never "call" many draws.
 - The betting market is the hardest benchmark — beating it consistently is genuinely difficult.
   Our gap (Log-Loss ~0.977 vs Market ~0.959) is the honest size of that challenge today.
+
+## 10. Phase 9 Panels (Fixtures, Betslip, Trend, Bias)
+
+- **Next Matchday Fixtures**: upcoming ESPN fixtures (next 8 days). Click **Predict** on a row to load
+  that pairing into the picker and run it. Dates are UTC kickoff times.
+- **Season-to-Date Model Form Trend**: cumulative Log-Loss (orange) and Brier (blue) lines, weighted by
+  matches played up to each season. Lines creeping up = the model is getting worse over time (drift);
+  flat = stable. Switch model in the Season Breakdown dropdown above it.
+- **Home / Away Bias Report**: the backtest split by what actually happened (Home Wins / Draws / Away Wins).
+  "Avg Prob on Outcome" is the honest average % the model gave the true result. Draws are the tell:
+  the model gives draws ~24% on average (about right) but rarely makes Draw its *top pick* (0–few %) —
+  a draw is almost never the single most likely outcome, so it almost never wins the top-pick count.
+  That is maths, not a bug.
+- **My Betslip Tracker**: personal notebook stored **only in your browser** (localStorage — clear it and
+  it's gone; nothing is sent anywhere). Predict a match → choose Pick (Home/Draw/Away), Odds, Stake,
+  Bankroll → the hint line shows:
+  - **Kelly stake hint**: quarter-Kelly suggestion. Full Kelly fraction of bankroll is
+    `(p × (odds−1) − (1−p)) / (odds−1)` where p = model %; we cap it at 25% ("quarter"-style caution)
+    and floor at 0 when the model sees no edge. Bigger edges get bigger stakes, but one bad read can't hurt much.
+  - **EV (expected value)**: `stake × (model% × odds − 1)`. Positive = the maths favours you *if* the
+    model's % is right. Also shown vs the 50/50 Market Blend % when odds were entered in the picker.
+  - **Add Current Prediction as Bet** saves the slip; mark each bet won/lost/void later to see settled P&L.
+  - Summary compares *expected* profit at model % vs at blend % — the blend is the humble benchmark.
+  This is arithmetic help, not betting advice; the model cannot see injuries or team news.
 
 ---
 

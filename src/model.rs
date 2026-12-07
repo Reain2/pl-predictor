@@ -1,7 +1,7 @@
 use crate::features::FeatureTracker;
 use crate::types::{
-    CalibrationBin, MatchExplanation, MatchRecord, ModelMetrics, Outcome, Probs, ScorelineProb,
-    SeasonMetric, TeamSummary,
+    CalibrationBin, FeatureImpact, MatchExplanation, MatchRecord, ModelMetrics, Outcome,
+    OutcomeMetric, Probs, ScorelineProb, SeasonMetric, TeamSummary,
 };
 use std::collections::BTreeMap;
 
@@ -171,6 +171,33 @@ impl<const D: usize> SoftmaxModel<D> {
         Self::softmax_from_logits(self.logits_std(&z), self.temperature)
     }
 
+    /// Exact per-feature log-odds contribution toward the predicted (argmax) class,
+    /// relative to the average class logit: `(W[pred][j] - mean_c W[c][j]) * z[j] / T`.
+    /// Sum over features = (logit_pred - mean_logit) / T. Positive pushes toward the favourite.
+    pub fn attribution(&self, x: &[f64; D], names: &[&str]) -> Vec<FeatureImpact> {
+        let z = self.standardize(x);
+        let probs = self.predict(x).as_array();
+        let pred = probs
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        let temp = self.temperature.max(0.2);
+        let mut out: Vec<FeatureImpact> = (0..D.min(names.len()))
+            .map(|j| {
+                let mean_w = (self.weights[0][j] + self.weights[1][j] + self.weights[2][j]) / 3.0;
+                let impact = (self.weights[pred][j] - mean_w) * z[j] / temp;
+                FeatureImpact {
+                    feature: names[j].to_string(),
+                    impact: (impact * 10000.0).round() / 10000.0,
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.impact.abs().partial_cmp(&a.impact.abs()).unwrap());
+        out
+    }
+
     pub fn fit(&mut self, samples: &[([f64; D], Outcome)], epochs: usize, lr: f64, l2: f64) {
         if samples.is_empty() {
             return;
@@ -262,7 +289,8 @@ pub struct EvalAccumulator {
     brier_sum: f64,
     correct: usize,
     bins: [(f64, f64, usize); 5],
-    by_season: BTreeMap<String, (usize, f64, usize)>,
+    by_season: BTreeMap<String, (usize, f64, f64, usize)>,
+    by_outcome: [(usize, f64, f64, usize, f64); 3],
 }
 
 impl EvalAccumulator {
@@ -274,6 +302,7 @@ impl EvalAccumulator {
             correct: 0,
             bins: [(0.0, 0.0, 0); 5],
             by_season: BTreeMap::new(),
+            by_outcome: [(0, 0.0, 0.0, 0, 0.0); 3],
         }
     }
 
@@ -320,12 +349,22 @@ impl EvalAccumulator {
         self.bins[b].1 += if hit_bool { 1.0 } else { 0.0 };
         self.bins[b].2 += 1;
 
-        let entry = self.by_season.entry(season.to_string()).or_insert((0, 0.0, 0));
+        let entry = self.by_season.entry(season.to_string()).or_insert((0, 0.0, 0.0, 0));
         entry.0 += 1;
         entry.1 += ll;
+        entry.2 += brier;
         if hit_bool {
-            entry.2 += 1;
+            entry.3 += 1;
         }
+
+        let o = &mut self.by_outcome[idx];
+        o.0 += 1;
+        o.1 += ll;
+        o.2 += brier;
+        if hit_bool {
+            o.3 += 1;
+        }
+        o.4 += p[idx];
     }
 
     pub fn finish(self, model_name: &str, dataset: &str) -> ModelMetrics {
@@ -350,11 +389,31 @@ impl EvalAccumulator {
         let season_metrics = self
             .by_season
             .into_iter()
-            .map(|(season, (cnt, ll_sum, corr))| SeasonMetric {
+            .map(|(season, (cnt, ll_sum, brier_sum, corr))| SeasonMetric {
                 season,
                 matches: cnt,
                 log_loss: (ll_sum / cnt.max(1) as f64 * 10000.0).round() / 10000.0,
+                brier_score: (brier_sum / cnt.max(1) as f64 * 10000.0).round() / 10000.0,
                 accuracy: (corr as f64 / cnt.max(1) as f64 * 10000.0).round() / 100.0,
+            })
+            .collect();
+
+        let outcome_labels = ["Home Wins", "Draws", "Away Wins"];
+        let outcome_breakdown = self
+            .by_outcome
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.0 > 0)
+            .map(|(i, o)| {
+                let cnt = o.0.max(1) as f64;
+                OutcomeMetric {
+                    outcome: outcome_labels[i].to_string(),
+                    matches: o.0,
+                    accuracy: (o.3 as f64 / cnt * 10000.0).round() / 100.0,
+                    log_loss: (o.1 / cnt * 10000.0).round() / 10000.0,
+                    brier_score: (o.2 / cnt * 10000.0).round() / 10000.0,
+                    avg_prob_on_outcome: (o.4 / cnt * 10000.0).round() / 10000.0,
+                }
             })
             .collect();
 
@@ -368,6 +427,7 @@ impl EvalAccumulator {
             ece: (ece * 10000.0).round() / 10000.0,
             calibration_bins,
             season_metrics,
+            outcome_breakdown,
         }
     }
 }
@@ -646,5 +706,15 @@ mod tests {
         let w = fit_ensemble_weights(&oof);
         assert!((w[0] + w[1] + w[2] - 1.0).abs() < 1e-6);
         assert!(w[1] >= 0.9);
+    }
+
+    #[test]
+    fn attribution_pushes_toward_argmax_class() {
+        let mut m = SoftmaxModel::<2>::new();
+        m.weights[0][0] = 2.0; // home logit strongly driven by feature 0
+        let a = m.attribution(&[2.0, 0.0], &["elo", "noise"]);
+        assert_eq!(a[0].feature, "elo");
+        assert!(a[0].impact > 0.0);
+        assert_eq!(a.len(), 2);
     }
 }

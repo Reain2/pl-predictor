@@ -1,5 +1,5 @@
 use crate::teams::normalize_team;
-use crate::types::{MatchRecord, Probs};
+use crate::types::{Fixture, MatchRecord, Probs};
 use chrono::{Duration, NaiveDate, Utc};
 use std::collections::HashSet;
 use std::fs;
@@ -245,6 +245,87 @@ pub fn parse_espn_scoreboard(season: &str, body: &str) -> Vec<MatchRecord> {
             });
         }
     }
+    out
+}
+
+/// Upcoming (non-completed) fixtures from one ESPN scoreboard payload.
+pub fn parse_espn_fixtures(body: &str) -> Vec<Fixture> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(events) = val.get("events").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ev in events {
+        let completed = ev
+            .pointer("/status/type/completed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if completed {
+            continue;
+        }
+        let Some(date) = ev.get("date").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(comps) = ev
+            .pointer("/competitions/0/competitors")
+            .and_then(|v| v.as_array())
+        else {
+            continue;
+        };
+        let (mut home, mut away) = (None, None);
+        for c in comps {
+            let side = c.get("homeAway").and_then(|v| v.as_str()).unwrap_or("");
+            let name = c.pointer("/team/displayName").and_then(|v| v.as_str());
+            if side == "home" {
+                home = name.map(normalize_team);
+            } else if side == "away" {
+                away = name.map(normalize_team);
+            }
+        }
+        if let (Some(home_team), Some(away_team)) = (home, away) {
+            let status = ev
+                .pointer("/status/type/state")
+                .and_then(|v| v.as_str())
+                .unwrap_or("pre")
+                .to_string();
+            out.push(Fixture {
+                date: date.to_string(),
+                home_team,
+                away_team,
+                status,
+            });
+        }
+    }
+    out
+}
+
+/// Fetch the next 8 days of ESPN PL fixtures (today..+7). Best-effort: failures yield fewer/empty.
+pub async fn load_upcoming_fixtures() -> Vec<Fixture> {
+    let Ok(client) = reqwest::Client::builder()
+        .user_agent("pl-predictor/0.1")
+        .build()
+    else {
+        return Vec::new();
+    };
+    let today = Utc::now().date_naive();
+    let mut out = Vec::new();
+    for offset in 0..=7 {
+        let day = today + Duration::days(offset);
+        let ymd = day.format("%Y%m%d");
+        let url = format!(
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={ymd}"
+        );
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(text) = resp.text().await {
+                    out.extend(parse_espn_fixtures(&text));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.date.cmp(&b.date));
     out
 }
 
@@ -524,5 +605,18 @@ Sat Aug 8
         assert_eq!(m2[0].away_team, "Fulham");
         assert_eq!(m2[1].home_team, "Arsenal");
         assert_eq!(m2[1].away_team, "Wolves");
+    }
+
+    #[test]
+    fn parses_upcoming_espn_fixtures_only() {
+        let body = r#"{"events":[
+          {"date":"2026-12-12T15:00Z","status":{"type":{"completed":false,"state":"pre"}},"competitions":[{"competitors":[{"homeAway":"home","team":{"displayName":"Liverpool FC"}},{"homeAway":"away","team":{"displayName":"Leeds United"}}]}]},
+          {"date":"2026-12-11T20:00Z","status":{"type":{"completed":true,"state":"post"}},"competitions":[{"competitors":[{"homeAway":"home","team":{"displayName":"Arsenal"}},{"homeAway":"away","team":{"displayName":"Chelsea"}}]}]}
+        ]}"#;
+        let f = parse_espn_fixtures(body);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].home_team, "Liverpool");
+        assert_eq!(f[0].away_team, "Leeds");
+        assert_eq!(f[0].status, "pre");
     }
 }

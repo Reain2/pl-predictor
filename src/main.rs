@@ -23,9 +23,25 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_http::services::ServeDir;
 use types::{
-    H2HMatch, MarketBlend, MatchRecord, ModelMetrics, ModelPrediction, PredictionResponse, Probs,
-    TeamsResponse,
+    Fixture, H2HMatch, MarketBlend, MatchRecord, ModelMetrics, ModelPrediction,
+    PredictionResponse, Probs, TeamsResponse,
 };
+
+const STAT_FEATURE_NAMES: [&str; 13] = [
+    "Elo gap (incl. home bonus)",
+    "Home attack vs away defence",
+    "Away attack vs home defence",
+    "Venue scoring edge",
+    "Recent points edge",
+    "Expected-goals gap",
+    "Total expected goals",
+    "Elo gap size (certainty)",
+    "Rest-days edge",
+    "Shots created edge",
+    "Shots on target edge",
+    "Corners edge",
+    "Combined shot quality",
+];
 
 struct AppState {
     active_teams: Vec<String>,
@@ -37,6 +53,7 @@ struct AppState {
     fd_lr: SoftmaxModel<13>,
     ensemble_weights: [f64; 3],
     latest_match_date: String,
+    fixtures: Vec<Fixture>,
 }
 
 type SharedState = Arc<RwLock<AppState>>;
@@ -108,6 +125,9 @@ async fn build_state(force_refresh: bool) -> Result<AppState, String> {
         }
     }
 
+    let fixtures = ingest::load_upcoming_fixtures().await;
+    println!("Loaded {} upcoming ESPN fixtures.", fixtures.len());
+
     Ok(AppState {
         active_teams: active_set.into_iter().collect(),
         all_teams: all_set.into_iter().collect(),
@@ -118,6 +138,7 @@ async fn build_state(force_refresh: bool) -> Result<AppState, String> {
         fd_lr,
         ensemble_weights,
         latest_match_date,
+        fixtures,
     })
 }
 
@@ -133,6 +154,7 @@ async fn main() {
         .route("/api/metrics", get(get_metrics))
         .route("/api/predict", get(get_predict))
         .route("/api/refresh", post(post_refresh))
+        .route("/api/fixtures", get(get_fixtures))
         .fallback_service(ServeDir::new("static"))
         .with_state(state);
 
@@ -152,6 +174,10 @@ async fn get_teams(State(state): State<SharedState>) -> Json<TeamsResponse> {
 
 async fn get_metrics(State(state): State<SharedState>) -> Json<Vec<ModelMetrics>> {
     Json(state.read().await.metrics.clone())
+}
+
+async fn get_fixtures(State(state): State<SharedState>) -> Json<Vec<Fixture>> {
+    Json(state.read().await.fixtures.clone())
 }
 
 async fn post_refresh(
@@ -189,6 +215,7 @@ async fn get_predict(
     let (dc_probs, top_scorelines, scoreline_grid) = predict_dixon_coles(lam_h, lam_a);
     let fd_feat = st.fd_tracker.extract_stat_features(&q.home, &q.away, None);
     let fd_probs = st.fd_lr.predict(&fd_feat);
+    let attribution = st.fd_lr.attribution(&fd_feat, &STAT_FEATURE_NAMES);
     let score_feat = st.fd_tracker.extract_score_features(&q.home, &q.away, None);
     let score_probs = st.of_lr.predict(&score_feat);
     let ens_probs = predict_ensemble(elo_probs, dc_probs, fd_probs, st.ensemble_weights);
@@ -249,6 +276,7 @@ async fn get_predict(
         scoreline_grid,
         h2h,
         explanation,
+        attribution,
         ensemble_weights: st.ensemble_weights,
         market_blend,
         models: vec![
