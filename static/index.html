@@ -1,65 +1,141 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PL Predictor — Match Outcome & Dataset Comparison</title>
+  <title>PL Predictor — Calibrated Premier League Match Analytics</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <main class="container">
-    <header>
-      <h1>Premier League Outcome Predictor</h1>
-      <p class="subtitle">Leak-free walk-forward models comparing <code>openfootball/england</code> vs <code>football-data.co.uk</code></p>
-    </header>
+  <header class="hero-band">
+    <div class="container hero-inner">
+      <div>
+        <h1>Premier League Predictor</h1>
+        <p class="lead">Walk-forward calibrated models comparing <code>openfootball</code> vs <code>football-data.co.uk</code> against market odds.</p>
+      </div>
+      <div class="header-actions">
+        <div class="theme-group" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn active" data-theme-set="dark">Dark</button>
+          <button type="button" class="theme-btn" data-theme-set="light">Light</button>
+          <button type="button" class="theme-btn" data-theme-set="sepia">Sepia</button>
+        </div>
+        <button id="refresh-btn" type="button" class="btn-secondary">Refresh 2026-27</button>
+      </div>
+    </div>
+  </header>
 
-    <section class="card selector-card">
+  <main class="container main-stack">
+    <section class="card">
       <div class="picker-row">
         <div class="field">
           <label for="home-select">Home Team</label>
           <select id="home-select"></select>
         </div>
-        <button id="swap-btn" type="button" title="Swap teams">⇄</button>
+        <button id="swap-btn" type="button" class="btn-secondary" title="Swap Home and Away" aria-label="Swap teams">⇄</button>
         <div class="field">
           <label for="away-select">Away Team</label>
           <select id="away-select"></select>
         </div>
-        <button id="predict-btn" type="button" class="primary">Predict</button>
+        <button id="predict-btn" type="button" class="btn-accent">Predict Match</button>
       </div>
-      <div id="error-msg" class="error" hidden></div>
+      <div id="status-msg" class="status-msg" hidden></div>
     </section>
 
-    <section id="results" hidden>
-      <div class="grid-2" id="team-cards"></div>
-      <section class="card">
-        <h2>Win / Draw / Loss Probabilities</h2>
-        <p id="xg-summary" class="hint"></p>
-        <div id="model-bars" class="model-list"></div>
+    <section id="results" class="main-stack" hidden>
+      <!-- Ensemble Hero -->
+      <section class="card ensemble-card">
+        <div class="section-head">
+          <h2>Ensemble Forecast</h2>
+          <span id="xg-badge" class="badge"></span>
+        </div>
+        <div id="ensemble-kpis" class="kpi-grid"></div>
+        <div id="top-scorelines" class="scoreline-chips"></div>
       </section>
+
+      <!-- Team Cards -->
+      <div class="grid-2" id="team-cards"></div>
+
+      <!-- Explanations -->
       <section class="card">
         <h2>Why This Prediction?</h2>
-        <div id="explanation-box" class="hint"></div>
+        <div id="explanation-grid" class="grid-3"></div>
+      </section>
+
+      <!-- Scoreline Heatmap + H2H -->
+      <div class="grid-2">
+        <section class="card">
+          <h2>Scoreline Probability Matrix (0–4 Goals)</h2>
+          <p class="meta">Rows: Home goals · Columns: Away goals (Dixon-Coles Poisson)</p>
+          <div id="heatmap-wrap" class="heatmap-wrap"></div>
+        </section>
+        <section class="card">
+          <h2>Last 5 Head-to-Head</h2>
+          <p class="meta">Most recent Premier League meetings</p>
+          <div id="h2h-list" class="h2h-list"></div>
+        </section>
+      </div>
+
+      <!-- Model Breakdown -->
+      <section class="card">
+        <h2>Model-by-Model Probabilities</h2>
+        <div id="model-bars" class="model-list"></div>
       </section>
     </section>
 
+    <!-- Backtest & Calibration -->
     <section class="card">
-      <h2>Walk-Forward Backtest (2017–18 to Present)</h2>
-      <p class="hint">Lower Log-Loss, Brier Score, and ECE = better calibrated probabilities.</p>
-      <table>
-        <thead>
-          <tr>
-            <th>Model</th>
-            <th>Dataset</th>
-            <th>Matches</th>
-            <th>Log-Loss</th>
-            <th>Brier</th>
-            <th>ECE</th>
-            <th>Accuracy</th>
-          </tr>
-        </thead>
-        <tbody id="metrics-body"></tbody>
-      </table>
+      <div class="section-head">
+        <h2>Walk-Forward Backtest (2017–18 to Present)</h2>
+        <span class="meta">Lower Log-Loss, Brier, ECE = better calibration</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Dataset</th>
+              <th>Matches</th>
+              <th>Log-Loss</th>
+              <th>Brier</th>
+              <th>ECE</th>
+              <th>Accuracy</th>
+            </tr>
+          </thead>
+          <tbody id="metrics-body"></tbody>
+        </table>
+      </div>
     </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="section-head">
+          <h2>Calibration Reliability Curve</h2>
+          <select id="cal-model-select" aria-label="Select model for calibration curve"></select>
+        </div>
+        <p class="meta">Dashed diagonal = perfect calibration (predicted % equals actual win %).</p>
+        <div id="cal-chart" class="cal-chart"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Season-by-Season Breakdown</h2>
+          <select id="season-model-select" aria-label="Select model for season breakdown"></select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Season</th>
+                <th>Matches</th>
+                <th>Log-Loss</th>
+                <th>Accuracy</th>
+              </tr>
+            </thead>
+            <tbody id="season-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
   <script src="/app.js"></script>
 </body>

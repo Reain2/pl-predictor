@@ -42,6 +42,9 @@ pub struct MatchRecord {
     pub away_sot: Option<f64>,
     pub home_corners: Option<f64>,
     pub away_corners: Option<f64>,
+    pub home_xg: Option<f64>,
+    pub away_xg: Option<f64>,
+    pub market_probs: Option<Probs>,
 }
 
 impl MatchRecord {
@@ -84,6 +87,14 @@ pub struct CalibrationBin {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeasonMetric {
+    pub season: String,
+    pub matches: usize,
+    pub log_loss: f64,
+    pub accuracy: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelMetrics {
     pub model_name: String,
     pub dataset: String,
@@ -93,6 +104,7 @@ pub struct ModelMetrics {
     pub accuracy: f64,
     pub ece: f64,
     pub calibration_bins: Vec<CalibrationBin>,
+    pub season_metrics: Vec<SeasonMetric>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +129,16 @@ pub struct ScorelineProb {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct H2HMatch {
+    pub date: String,
+    pub season: String,
+    pub home_team: String,
+    pub away_team: String,
+    pub home_goals: u8,
+    pub away_goals: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchExplanation {
     pub home_reasons: Vec<String>,
     pub draw_reasons: Vec<String>,
@@ -136,6 +158,8 @@ pub struct PredictionResponse {
     pub away_team: TeamSummary,
     pub expected_goals: (f64, f64),
     pub top_scorelines: Vec<ScorelineProb>,
+    pub scoreline_grid: Vec<Vec<f64>>,
+    pub h2h: Vec<H2HMatch>,
     pub explanation: MatchExplanation,
     pub models: Vec<ModelPrediction>,
 }

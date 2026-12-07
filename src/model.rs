@@ -1,8 +1,9 @@
 use crate::features::FeatureTracker;
 use crate::types::{
     CalibrationBin, MatchExplanation, MatchRecord, ModelMetrics, Outcome, Probs, ScorelineProb,
-    TeamSummary,
+    SeasonMetric, TeamSummary,
 };
+use std::collections::BTreeMap;
 
 fn poisson_pmf(k: usize, lambda: f64) -> f64 {
     let mut fact = 1.0_f64;
@@ -22,13 +23,15 @@ fn dixon_coles_tau(hg: usize, ag: usize, lam_h: f64, lam_a: f64, rho: f64) -> f6
     }
 }
 
-pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>) {
+pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>, Vec<Vec<f64>>) {
     const MAX_G: usize = 7;
+    const GRID_N: usize = 5;
     const RHO: f64 = -0.10;
     let mut p_h = 0.0;
     let mut p_d = 0.0;
     let mut p_a = 0.0;
     let mut scores = Vec::with_capacity(MAX_G * MAX_G);
+    let mut raw_grid = vec![vec![0.0; GRID_N]; GRID_N];
 
     for i in 0..MAX_G {
         let ph_i = poisson_pmf(i, lam_h);
@@ -42,11 +45,20 @@ pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>
             } else {
                 p_a += p;
             }
+            if i < GRID_N && j < GRID_N {
+                raw_grid[i][j] = p;
+            }
             scores.push((format!("{i}-{j}"), p));
         }
     }
 
     let total: f64 = scores.iter().map(|s| s.1).sum::<f64>().max(1e-9);
+    for row in &mut raw_grid {
+        for cell in row.iter_mut() {
+            *cell = (*cell / total * 10000.0).round() / 10000.0;
+        }
+    }
+
     scores.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     let top_scores = scores
         .into_iter()
@@ -57,7 +69,7 @@ pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>
         })
         .collect();
 
-    (Probs::normalized(p_h, p_d, p_a), top_scores)
+    (Probs::normalized(p_h, p_d, p_a), top_scores, raw_grid)
 }
 
 pub fn predict_elo(home_elo: f64, away_elo: f64) -> Probs {
@@ -67,6 +79,14 @@ pub fn predict_elo(home_elo: f64, away_elo: f64) -> Probs {
     let p_home = (p_exp - 0.5 * p_draw).clamp(0.02, 0.95);
     let p_away = (1.0 - p_home - p_draw).clamp(0.02, 0.95);
     Probs::normalized(p_home, p_draw, p_away)
+}
+
+pub fn predict_ensemble(elo: Probs, dc: Probs, lr: Probs) -> Probs {
+    Probs::normalized(
+        0.45 * elo.home + 0.30 * dc.home + 0.25 * lr.home,
+        0.45 * elo.draw + 0.30 * dc.draw + 0.25 * lr.draw,
+        0.45 * elo.away + 0.30 * dc.away + 0.25 * lr.away,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -127,7 +147,6 @@ impl<const D: usize> SoftmaxModel<D> {
         if samples.is_empty() {
             return;
         }
-        // Use chronological 80/20 split inside training fold to calibrate Temperature T
         let split = if samples.len() >= 100 {
             (samples.len() * 4) / 5
         } else {
@@ -188,12 +207,11 @@ impl<const D: usize> SoftmaxModel<D> {
             }
         }
 
-        // Fit Temperature T on held-out chronological tail
         if !cal_slice.is_empty() {
             let mut best_t = 1.0;
             let mut best_loss = f64::INFINITY;
             for step in 12..=40 {
-                let t = step as f64 * 0.05; // 0.60 .. 2.00
+                let t = step as f64 * 0.05;
                 let mut loss = 0.0;
                 for (x, y) in cal_slice {
                     let z = self.standardize(x);
@@ -215,7 +233,8 @@ pub struct EvalAccumulator {
     log_loss_sum: f64,
     brier_sum: f64,
     correct: usize,
-    bins: [(f64, f64, usize); 5], // (sum_pred, sum_correct, count)
+    bins: [(f64, f64, usize); 5],
+    by_season: BTreeMap<String, (usize, f64, usize)>,
 }
 
 impl EvalAccumulator {
@@ -226,6 +245,7 @@ impl EvalAccumulator {
             brier_sum: 0.0,
             correct: 0,
             bins: [(0.0, 0.0, 0); 5],
+            by_season: BTreeMap::new(),
         }
     }
 
@@ -243,11 +263,12 @@ impl EvalAccumulator {
         }
     }
 
-    pub fn record(&mut self, probs: Probs, actual: Outcome) {
+    pub fn record(&mut self, season: &str, probs: Probs, actual: Outcome) {
         let p = probs.as_array();
         let idx = actual.index();
+        let ll = -p[idx].max(1e-9).ln();
         self.count += 1;
-        self.log_loss_sum -= p[idx].max(1e-9).ln();
+        self.log_loss_sum += ll;
 
         let mut brier = 0.0;
         for c in 0..3 {
@@ -261,15 +282,22 @@ impl EvalAccumulator {
             .enumerate()
             .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
             .unwrap();
-        let hit = if pred_idx == idx { 1.0 } else { 0.0 };
-        if pred_idx == idx {
+        let hit_bool = pred_idx == idx;
+        if hit_bool {
             self.correct += 1;
         }
 
         let b = Self::bin_index(max_p);
         self.bins[b].0 += max_p;
-        self.bins[b].1 += hit;
+        self.bins[b].1 += if hit_bool { 1.0 } else { 0.0 };
         self.bins[b].2 += 1;
+
+        let entry = self.by_season.entry(season.to_string()).or_insert((0, 0.0, 0));
+        entry.0 += 1;
+        entry.1 += ll;
+        if hit_bool {
+            entry.2 += 1;
+        }
     }
 
     pub fn finish(self, model_name: &str, dataset: &str) -> ModelMetrics {
@@ -291,6 +319,17 @@ impl EvalAccumulator {
             }
         }
 
+        let season_metrics = self
+            .by_season
+            .into_iter()
+            .map(|(season, (cnt, ll_sum, corr))| SeasonMetric {
+                season,
+                matches: cnt,
+                log_loss: (ll_sum / cnt.max(1) as f64 * 10000.0).round() / 10000.0,
+                accuracy: (corr as f64 / cnt.max(1) as f64 * 10000.0).round() / 100.0,
+            })
+            .collect();
+
         ModelMetrics {
             model_name: model_name.to_string(),
             dataset: dataset.to_string(),
@@ -300,6 +339,7 @@ impl EvalAccumulator {
             accuracy: (self.correct as f64 / n * 10000.0).round() / 100.0,
             ece: (ece * 10000.0).round() / 10000.0,
             calibration_bins,
+            season_metrics,
         }
     }
 }
@@ -337,10 +377,10 @@ pub fn evaluate_and_train_scores(
         model.fit(&train, 300, 0.15, 1e-2);
 
         for r in rows.iter().filter(|r| &r.0 == season) {
-            elo_eval.record(predict_elo(r.2 .0, r.2 .1), r.4);
-            let (dc_probs, _) = predict_dixon_coles(r.3 .0, r.3 .1);
-            dc_eval.record(dc_probs, r.4);
-            lr_eval.record(model.predict(&r.1), r.4);
+            elo_eval.record(&r.0, predict_elo(r.2 .0, r.2 .1), r.4);
+            let (dc_probs, _, _) = predict_dixon_coles(r.3 .0, r.3 .1);
+            dc_eval.record(&r.0, dc_probs, r.4);
+            lr_eval.record(&r.0, model.predict(&r.1), r.4);
         }
     }
 
@@ -360,40 +400,63 @@ pub fn evaluate_and_train_scores(
 pub fn evaluate_and_train_stats(
     matches: &[MatchRecord],
     dataset_name: &str,
-) -> (ModelMetrics, SoftmaxModel<13>, FeatureTracker) {
+) -> (
+    ModelMetrics,
+    ModelMetrics,
+    ModelMetrics,
+    SoftmaxModel<13>,
+    FeatureTracker,
+) {
     let mut tracker = FeatureTracker::new();
-    let mut rows: Vec<(String, [f64; 13], Outcome)> = Vec::with_capacity(matches.len());
+    let mut rows: Vec<(String, [f64; 13], (f64, f64), (f64, f64), Option<Probs>, Outcome)> =
+        Vec::with_capacity(matches.len());
 
     for m in matches {
         let feat = tracker.extract_stat_features(&m.home_team, &m.away_team, Some(m.date));
-        rows.push((m.season.clone(), feat, m.outcome()));
+        let elos = tracker.elos(&m.home_team, &m.away_team);
+        let xg = tracker.expected_goals(&m.home_team, &m.away_team);
+        rows.push((m.season.clone(), feat, elos, xg, m.market_probs, m.outcome()));
         tracker.update(m);
     }
 
     let mut seasons: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
     seasons.dedup();
 
+    let mut ens_eval = EvalAccumulator::new();
     let mut lr_eval = EvalAccumulator::new();
+    let mut mkt_eval = EvalAccumulator::new();
+
     for season in seasons.iter().skip(2) {
         let train: Vec<([f64; 13], Outcome)> = rows
             .iter()
             .filter(|r| &r.0 < season)
-            .map(|r| (r.1, r.2))
+            .map(|r| (r.1, r.5))
             .collect();
         let mut model = SoftmaxModel::<13>::new();
         model.fit(&train, 300, 0.15, 1e-2);
 
         for r in rows.iter().filter(|r| &r.0 == season) {
-            lr_eval.record(model.predict(&r.1), r.2);
+            let p_elo = predict_elo(r.2 .0, r.2 .1);
+            let (p_dc, _, _) = predict_dixon_coles(r.3 .0, r.3 .1);
+            let p_lr = model.predict(&r.1);
+            let p_ens = predict_ensemble(p_elo, p_dc, p_lr);
+
+            ens_eval.record(&r.0, p_ens, r.5);
+            lr_eval.record(&r.0, p_lr, r.5);
+            if let Some(mp) = r.4 {
+                mkt_eval.record(&r.0, mp, r.5);
+            }
         }
     }
 
-    let full_train: Vec<([f64; 13], Outcome)> = rows.iter().map(|r| (r.1, r.2)).collect();
+    let full_train: Vec<([f64; 13], Outcome)> = rows.iter().map(|r| (r.1, r.5)).collect();
     let mut final_model = SoftmaxModel::<13>::new();
     final_model.fit(&full_train, 350, 0.15, 1e-2);
 
     (
+        ens_eval.finish("Ensemble (Elo+DC+LogReg)", dataset_name),
         lr_eval.finish("LogReg-Stats (Z+Temp)", dataset_name),
+        mkt_eval.finish("Market Odds (Benchmark)", dataset_name),
         final_model,
         tracker,
     )
@@ -462,7 +525,6 @@ pub fn explain_match(
         }
     }
 
-    // Draw explanation
     if elo_gap.abs() <= 55.0 {
         draw_reasons.push(format!(
             "Evenly matched Elo ({:.0} vs {:.0}) keeps win margins tight.",
@@ -514,9 +576,10 @@ mod tests {
         assert!((p.home + p.draw + p.away - 1.0).abs() < 1e-9);
         assert!(p.home > p.away);
 
-        let (dc, scores) = predict_dixon_coles(1.8, 0.9);
+        let (dc, scores, grid) = predict_dixon_coles(1.8, 0.9);
         assert!((dc.home + dc.draw + dc.away - 1.0).abs() < 1e-9);
         assert_eq!(scores.len(), 3);
+        assert_eq!(grid.len(), 5);
         assert!(dc.home > dc.away);
     }
 

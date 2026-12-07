@@ -1,15 +1,26 @@
 # QA — `pl-predictor`
 
-## Acceptance Criteria & Results
-1. **No Data Leakage:** `features::tests::no_future_leakage` passed; rolling features and Elo strictly use matches `< date`.
-2. **Dataset Comparison:** Both `openfootball/england` and `football-data.co.uk` parsed 4,180 matches each across 11 seasons (`2015-16` to `2025-26`) with 34 normalized clubs.
-3. **Evaluation Metrics (Walk-Forward `2017-18` to `2025-26`, `n=3420`):**
-   - `Elo-Calibrated` (`openfootball/england`): `LogLoss=0.9765`, `Brier=0.5801`, `ECE=0.0171`, `Acc=53.77%`
-   - `Dixon-Coles Poisson` (`openfootball/england`): `LogLoss=0.9803`, `Brier=0.5825`, `ECE=0.0121`, `Acc=53.51%`
-   - `LogReg-Scores (Z+Temp)` (`openfootball/england`): `LogLoss=0.9801`, `Brier=0.5824`, `ECE=0.0183`, `Acc=53.42%`
-   - `LogReg-Stats (Z+Temp)` (`football-data.co.uk`): `LogLoss=0.9816`, `Brier=0.5830`, `ECE=0.0165`, `Acc=53.65%`
-4. **Explainability:**
-   - Every `/api/predict` response includes non-empty `home_reasons`, `draw_reasons`, `away_reasons`, `expected_goals`, and top 3 `top_scorelines`.
-4. **Unit Tests:** `cargo test` — 5/5 passed (`elo_probs_sum_to_one`, `normalizes_known_aliases`, `no_future_leakage`, `parses_old_and_new_openfootball_formats`, `softmax_learns_separable_pattern`).
-5. **Web API Smoke Test:** Verified `/api/teams`, `/api/metrics`, and `/api/predict?home=Arsenal&away=Chelsea` return valid JSON and probabilities summing to `1.0`.
-6. **GitHub Hygiene:** Repo isolated inside `/Users/rain/Documents/GABUT/pl-predictor/` with `.gitignore` excluding `/target/`, `/data/`, `.DS_Store`, `.env`.
+## Automated Tests (`cargo test`)
+- `teams::tests::normalizes_known_aliases` — PASS
+- `features::tests::no_future_leakage` — PASS
+- `ingest::tests::parses_old_and_new_openfootball_formats` — PASS
+- `model::tests::elo_and_dc_probs_sum_to_one` — PASS
+- `model::tests::softmax_learns_separable_pattern` — PASS
+
+## Walk-Forward Backtest (`2017-18` to `2026-27`, verified 2026-12-07)
+Datasets: `openfootball/england` (4,240 matches), `football-data.co.uk` (4,310 matches, through `2026-12-02`).
+
+| Model | Dataset | Matches | Log-Loss | Brier | ECE | Accuracy |
+|---|---|---|---|---|---|---|
+| Ensemble (Elo+DC+LogReg) | `football-data.co.uk` | 3550 | **0.9754** | **0.5797** | **0.0054** | 53.46% |
+| Elo-Calibrated | `openfootball/england` | 3480 | 0.9779 | 0.5811 | 0.0179 | 53.62% |
+| Dixon-Coles Poisson | `openfootball/england` | 3480 | 0.9818 | 0.5837 | 0.0111 | 53.28% |
+| LogReg-Scores (Z+Temp) | `openfootball/england` | 3480 | 0.9813 | 0.5833 | 0.0178 | 53.25% |
+| LogReg-Stats (Z+Temp) | `football-data.co.uk` | 3550 | 0.9839 | 0.5847 | 0.0163 | 53.32% |
+| Market Odds (Benchmark) | `football-data.co.uk` | 3550 | 0.9594 | 0.5688 | 0.0172 | 54.76% |
+
+## API Smoke Checks
+- `GET /api/teams` — 200 OK (35 clubs)
+- `GET /api/metrics` — 200 OK (6 models with 5-bin calibration + per-season breakdown)
+- `GET /api/predict?home=Arsenal&away=Chelsea` — 200 OK (ensemble, 5x5 grid, H2H, explanations)
+- `POST /api/refresh` — 200 OK (`{"openfootball_matches":3480,"football_data_matches":4310,"teams":35}`)

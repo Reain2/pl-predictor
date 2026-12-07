@@ -229,9 +229,11 @@ impl FeatureTracker {
 
         let hg = m.home_goals as f64;
         let ag = m.away_goals as f64;
+        let eff_hg = m.home_xg.map(|x| 0.6 * hg + 0.4 * x).unwrap_or(hg);
+        let eff_ag = m.away_xg.map(|x| 0.6 * ag + 0.4 * x).unwrap_or(ag);
         let lr_att = 0.05;
-        let err_h = hg - lam_h;
-        let err_a = ag - lam_a;
+        let err_h = eff_hg - lam_h;
+        let err_a = eff_ag - lam_a;
 
         let h_entry = self.teams.entry(m.home_team.clone()).or_insert_with(TeamHistory::new);
         h_entry.elo += delta;
@@ -323,6 +325,9 @@ mod tests {
             away_sot: Some(3.0),
             home_corners: Some(8.0),
             away_corners: Some(2.0),
+            home_xg: None,
+            away_xg: None,
+            market_probs: None,
         };
         let mut t1 = FeatureTracker::new();
         let f_before = t1.extract_score_features("Arsenal", "Wolves", Some(d1));

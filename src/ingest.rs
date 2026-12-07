@@ -1,5 +1,5 @@
 use crate::teams::normalize_team;
-use crate::types::MatchRecord;
+use crate::types::{MatchRecord, Probs};
 use chrono::NaiveDate;
 use std::fs;
 use std::path::Path;
@@ -32,7 +32,10 @@ fn needs_refresh(path: &Path, is_current_season: bool) -> bool {
     }
 }
 
-pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<MatchRecord>), String> {
+pub async fn load_datasets(
+    data_dir: &Path,
+    force_refresh: bool,
+) -> Result<(Vec<MatchRecord>, Vec<MatchRecord>), String> {
     let of_dir = data_dir.join("openfootball");
     let fd_dir = data_dir.join("football_data");
     fs::create_dir_all(&of_dir).map_err(|e| e.to_string())?;
@@ -51,7 +54,7 @@ pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<Mat
 
         // 1. openfootball/england
         let of_path = of_dir.join(format!("{of_season}.txt"));
-        if needs_refresh(&of_path, is_current) {
+        if (force_refresh && is_current) || needs_refresh(&of_path, is_current) {
             let url = format!(
                 "https://raw.githubusercontent.com/openfootball/england/master/{of_season}/1-premierleague.txt"
             );
@@ -70,7 +73,7 @@ pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<Mat
 
         // 2. football-data.co.uk
         let fd_path = fd_dir.join(format!("{fd_code}.csv"));
-        if needs_refresh(&fd_path, is_current) {
+        if (force_refresh && is_current) || needs_refresh(&fd_path, is_current) {
             let url = format!("https://www.football-data.co.uk/mmz4281/{fd_code}/E0.csv");
             if let Ok(resp) = client.get(&url).send().await {
                 if resp.status().is_success() {
@@ -217,6 +220,9 @@ pub fn parse_openfootball(season: &str, content: &str) -> Vec<MatchRecord> {
                             away_sot: None,
                             home_corners: None,
                             away_corners: None,
+                            home_xg: None,
+                            away_xg: None,
+                            market_probs: None,
                         });
                     }
                 }
@@ -244,6 +250,9 @@ pub fn parse_openfootball(season: &str, content: &str) -> Vec<MatchRecord> {
                     away_sot: None,
                     home_corners: None,
                     away_corners: None,
+                    home_xg: None,
+                    away_xg: None,
+                    market_probs: None,
                 });
             }
         }
@@ -280,6 +289,11 @@ pub fn parse_football_data(season: &str, content: &str) -> Vec<MatchRecord> {
     let i_ast = idx("AST");
     let i_hc = idx("HC");
     let i_ac = idx("AC");
+    let i_hxg = idx("HxG");
+    let i_axg = idx("AxG");
+    let i_avgh = idx("AvgH").or_else(|| idx("BbAvH")).or_else(|| idx("B365H"));
+    let i_avgd = idx("AvgD").or_else(|| idx("BbAvD")).or_else(|| idx("B365D"));
+    let i_avga = idx("AvgA").or_else(|| idx("BbAvA")).or_else(|| idx("B365A"));
 
     let mut out = Vec::new();
     for rec in rdr.records().flatten() {
@@ -301,6 +315,13 @@ pub fn parse_football_data(season: &str, content: &str) -> Vec<MatchRecord> {
             opt_i.and_then(|i| rec.get(i)).and_then(|s| s.trim().parse::<f64>().ok())
         };
 
+        let market_probs = match (opt_f64(i_avgh), opt_f64(i_avgd), opt_f64(i_avga)) {
+            (Some(oh), Some(od), Some(oa)) if oh > 1.0 && od > 1.0 && oa > 1.0 => {
+                Some(Probs::normalized(1.0 / oh, 1.0 / od, 1.0 / oa))
+            }
+            _ => None,
+        };
+
         out.push(MatchRecord {
             season: season.to_string(),
             date,
@@ -314,6 +335,9 @@ pub fn parse_football_data(season: &str, content: &str) -> Vec<MatchRecord> {
             away_sot: opt_f64(i_ast),
             home_corners: opt_f64(i_hc),
             away_corners: opt_f64(i_ac),
+            home_xg: opt_f64(i_hxg),
+            away_xg: opt_f64(i_axg),
+            market_probs,
         });
     }
     out
