@@ -224,6 +224,12 @@ button:disabled { cursor: wait; }
 .edge-pos { color: var(--win-ink); font-weight: 700; }
 .edge-neg { color: var(--loss-ink); font-weight: 700; }
 
+/* Beginner Guide */
+.guide-card summary { cursor: pointer; font-size: 1.05rem; }
+.guide-card summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+.guide-list { margin: 0.75rem 0 0.5rem 1.25rem; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.92rem; }
+.guide-list strong { color: var(--ink-dom); }
+
 .badge {
   background: var(--surface-alt);
   color: var(--ink-dom);
