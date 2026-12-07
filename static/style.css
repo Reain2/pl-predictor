@@ -67,6 +67,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 
 body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -107,6 +108,7 @@ h1 {
   padding: 0.1rem 0.4rem;
   border-radius: 4px;
   font-size: 0.875rem;
+  white-space: nowrap;
 }
 
 h2 {
@@ -144,7 +146,7 @@ code {
 }
 .theme-btn.active { background: var(--acc); color: var(--ink-on-acc); }
 .tab-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.tab-btn { border: 1px solid var(--border); padding: 0.5rem 1rem; }
+.tab-btn { background: var(--surface-alt); color: var(--ink-dom); border: 1px solid var(--border); padding: 0.5rem 1rem; }
 
 .card {
   background: var(--surface);

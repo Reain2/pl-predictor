@@ -40,3 +40,4 @@ Learned walk-forward Ensemble weights: `Elo=0.45`, `Dixon-Coles=0.30`, `LogReg=0
 - `GET /api/predict?...&odd_*` — includes `attribution` (13 LogReg-Stats features, sorted by |impact|; Elo gap top for Arsenal vs Chelsea)
 - `GET /api/metrics` — `season_metrics` now include `brier_score`; new `outcome_breakdown` (Ensemble: Home Wins n=1568 Acc 81.95%, Draws n=841 Acc 0.0% AvgProb 24.48%, Away Wins n=1151 Acc 53.17%)
 - Frontend — `node --check static/app.js` OK; homepage serves fixtures list, attribution, trend, bias table panels (betslip/Kelly/EV removed 2026-12-07 — no gambling features)
+- Browser QA (Playwright, desktop 1440×900 + mobile 375×812, 2026-12-07): no console errors / HTTP ≥400; tab panels hide correctly (`[hidden]` fix), inactive tab readable in dark+light, no horizontal overflow. Screenshots: `/tmp/pl-qa2/*-fix.png` (uncommitted)

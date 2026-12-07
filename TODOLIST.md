@@ -37,4 +37,5 @@
 - [x] Audit remediation: predict validation (teams/odds/date), refresh guard + real 6-hour auto-refresh, HTTP timeouts, atomic caches, ESPN gap-fill window/parallelism, live LogReg-Scores distribution fix, Dixon-Coles grid 11, frontend escaping/error handling, shareable prediction URLs (see `BUG.md`)
 - [x] Removed gambling features: Betslip Tracker, Kelly stake hint, EV/P&L (user request — no betting helpers; market benchmark/blend kept as stats comparison)
 - [x] Tabbed layout: **Predict** (picker + forecast) / **Fixtures** / **Backtest** (metrics, calibration, season, trend, bias) — one screen at a time instead of one long page
+- [x] Browser screenshot QA fixes: `[hidden]` panel display override, light-theme inactive-tab contrast, hero `<code>` nowrap, odds placeholder truncation (desktop+mobile verified)
 
