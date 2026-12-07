@@ -3,3 +3,10 @@
 .DS_Store
 .env
 *.swp
+
+# Local working docs — not for GitHub
+ARCHITECTURE.md
+BUG.md
+PRD.md
+QA.md
+TODOLIST.md
