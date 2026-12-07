@@ -22,7 +22,7 @@ pub fn normalize_team(raw: &str) -> String {
         "Liverpool" | "Liverpool FC" => "Liverpool",
         "Luton" | "Luton Town" | "Luton Town FC" => "Luton",
         "Man City" | "Manchester City" | "Manchester City FC" => "Man City",
-        "Man United" | "Manchester United" | "Manchester United FC" => "Man United",
+        "Man United" | "Man United FC" | "Manchester United" | "Manchester United FC" => "Man United",
         "Middlesbrough" | "Middlesbrough FC" => "Middlesbrough",
         "Newcastle" | "Newcastle United" | "Newcastle United FC" => "Newcastle",
         "Norwich" | "Norwich City" | "Norwich City FC" => "Norwich",

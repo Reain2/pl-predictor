@@ -209,8 +209,8 @@ seasons (drift) — see the cumulative trend chart and bias report in Section 10
 - **My Betslip Tracker**: personal notebook stored **only in your browser** (localStorage — clear it and
   it's gone; nothing is sent anywhere). Predict a match → choose Pick (Home/Draw/Away), Odds, Stake,
   Bankroll → the hint line shows:
-  - **Kelly stake hint**: quarter-Kelly suggestion. Full Kelly fraction of bankroll is
-    `(p × (odds−1) − (1−p)) / (odds−1)` where p = model %; we cap it at 25% ("quarter"-style caution)
+  - **Kelly stake hint**: full-Kelly suggestion capped at 25% of bankroll. Full Kelly fraction is
+    `(p × (odds−1) − (1−p)) / (odds−1)` where p = model %; we cap the stake at 25% of bankroll
     and floor at 0 when the model sees no edge. Bigger edges get bigger stakes, but one bad read can't hurt much.
   - **EV (expected value)**: `stake × (model% × odds − 1)`. Positive = the maths favours you *if* the
     model's % is right. Also shown vs the 50/50 Market Blend % when odds were entered in the picker.

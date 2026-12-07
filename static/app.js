@@ -36,6 +36,7 @@ const betslipSummary = document.getElementById("betslip-summary");
 let allMetrics = [];
 let teamsData = { active: [], all: [] };
 let lastPrediction = null;
+let predictionDate = "";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -46,6 +47,25 @@ function money(v) {
 
 function pct(v) {
   return `${(v * 100).toFixed(1)}%`;
+}
+
+function syncPredictionUrl(home, away, date) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("home", home);
+  url.searchParams.set("away", away);
+  if (date) url.searchParams.set("date", date);
+  else url.searchParams.delete("date");
+  const odds = [
+    ["odd_h", oddHInput.value],
+    ["odd_d", oddDInput.value],
+    ["odd_a", oddAInput.value],
+  ];
+  if (odds.every(([, v]) => String(v).trim() !== "")) {
+    odds.forEach(([k, v]) => url.searchParams.set(k, String(v).trim()));
+  } else {
+    odds.forEach(([k]) => url.searchParams.delete(k));
+  }
+  window.history.replaceState(null, "", url.toString());
 }
 
 function populateTeamSelects(preserveSelection = false) {
@@ -85,6 +105,8 @@ async function loadMetricsAndTeams(preserveSelection = false) {
     fetch("/api/teams"),
     fetch("/api/metrics"),
   ]);
+  if (!teamsRes.ok) throw new Error(`Teams failed (${teamsRes.status}): ${await teamsRes.text()}`);
+  if (!metricsRes.ok) throw new Error(`Metrics failed (${metricsRes.status}): ${await metricsRes.text()}`);
   teamsData = await teamsRes.json();
   allMetrics = await metricsRes.json();
 
@@ -94,8 +116,8 @@ async function loadMetricsAndTeams(preserveSelection = false) {
     .map((m, i) => {
       const cls = i === 0 || m.model_name.includes("Market") ? 'class="highlight-row"' : "";
       return `<tr ${cls}>
-        <td><strong>${m.model_name}</strong></td>
-        <td><code>${m.dataset}</code></td>
+        <td><strong>${esc(m.model_name)}</strong></td>
+        <td><code>${esc(m.dataset)}</code></td>
         <td>${m.matches_evaluated}</td>
         <td>${m.log_loss.toFixed(4)}</td>
         <td>${m.brier_score.toFixed(4)}</td>
@@ -130,7 +152,7 @@ function renderCalibrationChart(metric) {
       const cx = x(b.avg_pred).toFixed(1);
       const cy = y(b.actual_freq).toFixed(1);
       return `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--acc)" stroke="var(--ink-dom)" stroke-width="1.5">
-        <title>${b.bin_range} (n=${b.count}): Pred ${pct(b.avg_pred)} vs Actual ${pct(b.actual_freq)}</title>
+        <title>${esc(b.bin_range)} (n=${b.count}): Pred ${pct(b.avg_pred)} vs Actual ${pct(b.actual_freq)}</title>
       </circle>`;
     })
     .join("");
@@ -146,7 +168,7 @@ function renderCalibrationChart(metric) {
     })
     .join("");
 
-  calChartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calibration reliability curve for ${metric.model_name}">
+  calChartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calibration reliability curve for ${esc(metric.model_name)}">
     ${grid}
     <line x1="${x(0.3)}" y1="${y(0.3)}" x2="${x(0.9)}" y2="${y(0.9)}" stroke="var(--ink-sub)" stroke-dasharray="4 4" stroke-width="1.5" />
     <polyline fill="none" stroke="var(--sup)" stroke-width="2.5" points="${pts}" />
@@ -159,7 +181,7 @@ function renderSeasonTable(metric) {
   seasonBody.innerHTML = (metric.season_metrics || [])
     .map(
       (s) => `<tr>
-        <td><strong>${s.season}</strong></td>
+        <td><strong>${esc(s.season)}</strong></td>
         <td>${s.matches}</td>
         <td>${s.log_loss.toFixed(4)}</td>
         <td>${(s.brier_score ?? 0).toFixed(4)}</td>
@@ -191,8 +213,8 @@ function renderSeasonTrend(metric) {
   const line = (key) => pts.map((p, i) => `${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(" ");
   const dots = pts
     .map(
-      (p, i) => `<circle cx="${x(i)}" cy="${y(p.ll)}" r="4" fill="var(--acc)"><title>${p.season} cum Log-Loss ${p.ll.toFixed(4)}</title></circle>
-      <circle cx="${x(i)}" cy="${y(p.br)}" r="4" fill="var(--sup)"><title>${p.season} cum Brier ${p.br.toFixed(4)}</title></circle>`
+      (p, i) => `<circle cx="${x(i)}" cy="${y(p.ll)}" r="4" fill="var(--acc)"><title>${esc(p.season)} cum Log-Loss ${p.ll.toFixed(4)}</title></circle>
+      <circle cx="${x(i)}" cy="${y(p.br)}" r="4" fill="var(--sup)"><title>${esc(p.season)} cum Brier ${p.br.toFixed(4)}</title></circle>`
     )
     .join("");
   const ticks = [0, maxV / 2, maxV]
@@ -230,18 +252,18 @@ function renderOutcomeBias(metric) {
 
 function renderTeamCard(label, team) {
   const pills = team.recent_form
-    .map((r) => `<span class="pill ${r}">${r}</span>`)
+    .map((r) => `<span class="pill ${esc(r)}">${esc(r)}</span>`)
     .join("");
   const shots = team.avg_shots != null ? `${team.avg_shots} (${team.avg_sot} SoT)` : "N/A";
   const lastDate = team.last_match_date || "N/A";
   const venueGoals = label === "Home" ? `${team.home_goals_for} (Home L5)` : `${team.away_goals_for} (Away L5)`;
   return `<div class="card">
-    <h2>${label}: ${team.name}</h2>
+    <h2>${esc(label)}: ${esc(team.name)}</h2>
     <div class="team-stat-row"><span>Elo Rating</span><strong>${team.elo}</strong></div>
-    <div class="team-stat-row"><span>Last Match</span><strong>${lastDate}</strong></div>
+    <div class="team-stat-row"><span>Last Match</span><strong>${esc(lastDate)}</strong></div>
     <div class="team-stat-row"><span>Goals For / Against (L5)</span><strong>${team.avg_goals_for} / ${team.avg_goals_against}</strong></div>
-    <div class="team-stat-row"><span>Venue Scoring</span><strong>${venueGoals}</strong></div>
-    <div class="team-stat-row"><span>Avg Shots (L5)</span><strong>${shots}</strong></div>
+    <div class="team-stat-row"><span>Venue Scoring</span><strong>${esc(venueGoals)}</strong></div>
+    <div class="team-stat-row"><span>Avg Shots (L5)</span><strong>${esc(shots)}</strong></div>
     <div class="form-pills"><span class="meta">Form:</span> ${pills}</div>
   </div>`;
 }
@@ -256,7 +278,7 @@ function renderHeatmap(grid, homeName, awayName) {
           const ratio = val / maxVal;
           const bg = ratio > 0.65 ? "var(--acc)" : ratio > 0.35 ? "var(--sup)" : "var(--surface-alt)";
           const fg = ratio > 0.65 ? "var(--ink-on-acc)" : ratio > 0.35 ? "var(--ink-sup)" : "var(--ink-dom)";
-          return `<td class="heatmap-cell" style="background:${bg};color:${fg}" title="${homeName} ${i}-${j} ${awayName}">${pct(val)}</td>`;
+          return `<td class="heatmap-cell" style="background:${bg};color:${fg}" title="${esc(homeName)} ${i}-${j} ${esc(awayName)}">${pct(val)}</td>`;
         })
         .join("");
       return `<tr><th>${i}</th>${cells}</tr>`;
@@ -279,7 +301,7 @@ async function loadFixtures() {
         const when = String(f.date).replace("T", " ").replace("Z", "").slice(0, 16) + " UTC";
         return `<div class="fixture-row">
           <span><strong>${esc(f.home_team)}</strong> vs <strong>${esc(f.away_team)}</strong> <span class="meta">· ${esc(when)}${f.status === "in" ? " · LIVE" : ""}</span></span>
-          <button type="button" class="btn-secondary" data-home="${esc(f.home_team)}" data-away="${esc(f.away_team)}">Predict</button>
+          <button type="button" class="btn-secondary" data-home="${esc(f.home_team)}" data-away="${esc(f.away_team)}" data-date="${esc(f.date)}">Predict</button>
         </div>`;
       })
       .join("");
@@ -299,6 +321,7 @@ fixturesList.addEventListener("click", (e) => {
   }
   if (has(homeSelect, btn.dataset.home)) homeSelect.value = btn.dataset.home;
   if (has(awaySelect, btn.dataset.away)) awaySelect.value = btn.dataset.away;
+  predictionDate = btn.dataset.date ? btn.dataset.date.slice(0, 10) : "";
   runPredict();
   resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -358,7 +381,7 @@ function updateBetCalc() {
   betCalcEl.textContent =
     `${pickLabel(c.idx, lastPrediction)} @ ${c.odds.toFixed(2)} · Model ${pct(c.pEns)}` +
     (c.pBlend != null ? ` · 50/50 Blend ${pct(c.pBlend)}` : " · Blend: add odds in picker for market blend") +
-    ` · Kelly (quarter-capped) stake hint: ${money(c.kellyStake)} (full Kelly ${c.kellyRaw > 0 ? pct(c.kellyRaw) : "0% — no edge"})` +
+    ` · Kelly stake hint (capped at 25% of bankroll): ${money(c.kellyStake)} (full Kelly ${c.kellyRaw > 0 ? pct(c.kellyRaw) : "0% — no edge"})` +
     ` · EV on stake: ${money(c.ev)}` +
     (c.evBlend != null ? ` (vs blend ${money(c.evBlend)})` : "") + ".";
 }
@@ -368,10 +391,10 @@ function renderBetslip() {
         .map((b) => `<div class="bet-row">
           <span><strong>${esc(b.match)}</strong> · ${esc(b.pick)} @ ${b.odds} · Stake ${money(b.stake)} · Model ${pct(b.probEns)} · EV ${money(b.stake * (b.probEns * b.odds - 1))}</span>
           <span>
-            <select data-result="${b.id}" aria-label="Settle bet result">
+            <select data-result="${esc(b.id)}" aria-label="Settle bet result">
               ${["pending", "won", "lost", "void"].map((r) => `<option value="${r}" ${b.result === r ? "selected" : ""}>${r}</option>`).join("")}
             </select>
-            <button type="button" class="btn-secondary" data-del="${b.id}" aria-label="Delete bet">Delete</button>
+            <button type="button" class="btn-secondary" data-del="${esc(b.id)}" aria-label="Delete bet">Delete</button>
           </span>
         </div>`)
         .join("")
@@ -387,14 +410,14 @@ function renderBetslip() {
     : "";
 }
 betslipList.addEventListener("change", (e) => {
-  const id = Number(e.target.dataset.result);
-  const bet = bets.find((b) => b.id === id);
+  const id = e.target.dataset.result;
+  const bet = bets.find((b) => String(b.id) === id);
   if (bet) { bet.result = e.target.value; saveBets(); renderBetslip(); }
 });
 betslipList.addEventListener("click", (e) => {
-  const id = Number(e.target.closest("button[data-del]")?.dataset.del);
+  const id = e.target.closest("button[data-del]")?.dataset.del;
   if (!id) return;
-  bets = bets.filter((b) => b.id !== id);
+  bets = bets.filter((b) => String(b.id) !== id);
   saveBets();
   renderBetslip();
 });
@@ -402,7 +425,7 @@ betAddBtn.addEventListener("click", () => {
   const c = betCalc();
   if (!c) return;
   bets.push({
-    id: Date.now(),
+    id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     match: `${lastPrediction.home_team.name} vs ${lastPrediction.away_team.name}`,
     pick: pickLabel(c.idx, lastPrediction),
     odds: c.odds, stake: c.stake, probEns: c.pEns, probBlend: c.pBlend, result: "pending",
@@ -420,19 +443,24 @@ async function runPredict() {
   const home = homeSelect.value;
   const away = awaySelect.value;
   const params = new URLSearchParams({ home, away });
+  if (predictionDate) params.set("date", predictionDate);
   if (oddHInput.value && oddDInput.value && oddAInput.value) {
     params.set("odd_h", oddHInput.value);
     params.set("odd_d", oddDInput.value);
     params.set("odd_a", oddAInput.value);
   }
-  const res = await fetch(`/api/predict?${params.toString()}`);
-  if (!res.ok) {
-    statusMsg.textContent = await res.text();
+  syncPredictionUrl(home, away, predictionDate);
+  let data;
+  try {
+    const res = await fetch(`/api/predict?${params.toString()}`);
+    if (!res.ok) throw new Error(await res.text() || `Predict failed (${res.status})`);
+    data = await res.json();
+  } catch (err) {
+    statusMsg.textContent = `Prediction failed: ${err.message}`;
     statusMsg.hidden = false;
     resultsEl.hidden = true;
     return;
   }
-  const data = await res.json();
   lastPrediction = data;
   betAddBtn.disabled = false;
   const ens = data.models[0].probs;
@@ -459,7 +487,7 @@ async function runPredict() {
     ]
       .map(
         (x) => `<div class="kpi-box">
-          <div class="kpi-label">${x.label}</div>
+          <div class="kpi-label">${esc(x.label)}</div>
           <div class="kpi-val">${pct(x.b)}</div>
           <div class="meta">Market: ${pct(x.m)} · Edge: ${fmtEdge(x.e)}</div>
         </div>`
@@ -477,7 +505,7 @@ async function runPredict() {
   ]
     .map(
       (k) => `<div class="kpi-box ${k.val === best ? "top-pick" : ""}">
-        <div class="kpi-label">${k.label}</div>
+        <div class="kpi-label">${esc(k.label)}</div>
         <div class="kpi-val">${pct(k.val)}</div>
       </div>`
     )
@@ -486,14 +514,14 @@ async function runPredict() {
   document.getElementById("top-scorelines").innerHTML =
     `<span class="meta">Most likely scorelines:</span>` +
     data.top_scorelines
-      .map((s) => `<span class="chip">${s.score} (${pct(s.prob)})</span>`)
+      .map((s) => `<span class="chip">${esc(s.score)} (${pct(s.prob)})</span>`)
       .join("");
 
   teamCardsEl.innerHTML =
     renderTeamCard("Home", data.home_team) + renderTeamCard("Away", data.away_team);
 
   const expBox = (title, items) =>
-    `<div class="exp-col"><h3>${title}</h3><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`;
+    `<div class="exp-col"><h3>${esc(title)}</h3><ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`;
   document.getElementById("explanation-grid").innerHTML =
     expBox(`${data.home_team.name} (Home)`, data.explanation.home_reasons) +
     expBox("Draw Likelihood", data.explanation.draw_reasons) +
@@ -530,7 +558,7 @@ async function runPredict() {
     h2hEl.innerHTML = data.h2h
       .map(
         (m) => `<div class="h2h-row">
-          <span>${m.date} · ${m.home_team} vs ${m.away_team}</span>
+          <span>${esc(m.date)} · ${esc(m.home_team)} vs ${esc(m.away_team)}</span>
           <span class="h2h-score">${m.home_goals} – ${m.away_goals}</span>
         </div>`
       )
@@ -544,8 +572,8 @@ async function runPredict() {
       const a = (m.probs.away * 100).toFixed(1);
       return `<div>
         <div class="model-item-head">
-          <strong>${m.model_name}</strong>
-          <span class="meta">${m.dataset}</span>
+          <strong>${esc(m.model_name)}</strong>
+          <span class="meta">${esc(m.dataset)}</span>
         </div>
         <div class="bar-track">
           <div class="bar-seg bar-home" style="width:${h}%">H ${pct(m.probs.home)}</div>
@@ -564,10 +592,14 @@ swapBtn.addEventListener("click", () => {
   const tmp = homeSelect.value;
   homeSelect.value = awaySelect.value;
   awaySelect.value = tmp;
+  predictionDate = "";
   runPredict();
 });
 
-predictBtn.addEventListener("click", runPredict);
+predictBtn.addEventListener("click", () => {
+  predictionDate = "";
+  runPredict();
+});
 historicalToggle.addEventListener("change", () => {
   populateTeamSelects(true);
   runPredict();
@@ -601,10 +633,30 @@ refreshBtn.addEventListener("click", async () => {
   }
 });
 
+function applyUrlPrediction() {
+  const q = new URLSearchParams(window.location.search);
+  const home = q.get("home");
+  const away = q.get("away");
+  const has = (sel, v) => v && [...sel.options].some((o) => o.value === v);
+  if (has(homeSelect, home)) homeSelect.value = home;
+  if (has(awaySelect, away)) awaySelect.value = away;
+  predictionDate = q.get("date") || "";
+  if (q.has("odd_h")) oddHInput.value = q.get("odd_h");
+  if (q.has("odd_d")) oddDInput.value = q.get("odd_d");
+  if (q.has("odd_a")) oddAInput.value = q.get("odd_a");
+}
+
 (async () => {
   renderBetslip();
   updateBetCalc();
-  await loadMetricsAndTeams(false);
+  try {
+    await loadMetricsAndTeams(false);
+  } catch (err) {
+    statusMsg.textContent = `Failed to load teams/metrics: ${err.message}`;
+    statusMsg.hidden = false;
+    return;
+  }
+  applyUrlPrediction();
   await runPredict();
   loadFixtures();
 })();

@@ -4,6 +4,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+use std::time::Duration as HttpDuration;
 
 const SEASONS: &[(&str, &str)] = &[
     ("2015-16", "1516"),
@@ -33,6 +34,34 @@ fn needs_refresh(path: &Path, is_current_season: bool) -> bool {
     }
 }
 
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("pl-predictor/0.1")
+        .timeout(HttpDuration::from_secs(10))
+        .connect_timeout(HttpDuration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// Write via a sibling temp file + rename so a crash mid-write cannot corrupt the cache.
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
+}
+
+async fn fetch_espn_body(client: &reqwest::Client, day: NaiveDate) -> Option<String> {
+    let ymd = day.format("%Y%m%d");
+    let url = format!(
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={ymd}"
+    );
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.text().await.ok()
+}
+
 pub async fn load_datasets(
     data_dir: &Path,
     force_refresh: bool,
@@ -42,10 +71,7 @@ pub async fn load_datasets(
     fs::create_dir_all(&of_dir).map_err(|e| e.to_string())?;
     fs::create_dir_all(&fd_dir).map_err(|e| e.to_string())?;
 
-    let client = reqwest::Client::builder()
-        .user_agent("pl-predictor/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = http_client()?;
 
     let mut of_matches = Vec::new();
     let mut fd_matches = Vec::new();
@@ -62,7 +88,7 @@ pub async fn load_datasets(
             if let Ok(resp) = client.get(&url).send().await {
                 if resp.status().is_success() {
                     if let Ok(text) = resp.text().await {
-                        let _ = fs::write(&of_path, &text);
+                        let _ = write_atomic(&of_path, &text);
                     }
                 }
             }
@@ -80,7 +106,7 @@ pub async fn load_datasets(
                 if resp.status().is_success() {
                     if let Ok(text) = resp.text().await {
                         if text.contains("HomeTeam") {
-                            let _ = fs::write(&fd_path, &text);
+                            let _ = write_atomic(&fd_path, &text);
                         }
                     }
                 }
@@ -99,22 +125,22 @@ pub async fn load_datasets(
     let current_season = SEASONS.last().map(|s| s.0).unwrap_or("2026-27");
     if let Some(max_fd_date) = fd_matches.last().map(|m| m.date) {
         let espn_cache = data_dir.join("espn_recent.json");
+        // Start one day early so same-day matches missing from football-data are filled too.
         let espn_matches = load_espn_gap(
             &client,
             &espn_cache,
             current_season,
-            max_fd_date,
+            max_fd_date - Duration::days(1),
             force_refresh,
         )
         .await;
         let existing: HashSet<(NaiveDate, String, String)> = fd_matches
             .iter()
-            .filter(|m| m.date >= max_fd_date)
             .map(|m| (m.date, m.home_team.clone(), m.away_team.clone()))
             .collect();
         let mut added = 0usize;
         for m in espn_matches {
-            if m.date > max_fd_date
+            if m.date >= max_fd_date
                 && !existing.contains(&(m.date, m.home_team.clone(), m.away_team.clone()))
             {
                 fd_matches.push(m);
@@ -151,27 +177,31 @@ async fn load_espn_gap(
     }
 
     let mut out = Vec::new();
-    let mut day = after_date + Duration::days(1);
-    let max_days = 14;
-    let mut checked = 0;
-    while day <= today && checked < max_days {
-        let ymd = day.format("%Y%m%d");
-        let url = format!(
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={ymd}"
-        );
-        if let Ok(resp) = client.get(&url).send().await {
-            if resp.status().is_success() {
-                if let Ok(text) = resp.text().await {
-                    out.extend(parse_espn_scoreboard(season, &text));
-                }
-            }
+    let start = after_date + Duration::days(1);
+    let max_days = 45;
+    let mut handles = Vec::new();
+    let total_days = (today - start).num_days().max(0) + 1;
+    // Long lags: fetch the newest `max_days` window rather than the oldest days.
+    let first_offset = total_days.saturating_sub(max_days);
+    for offset in first_offset..total_days {
+        let day = start + Duration::days(offset);
+        let client = client.clone();
+        let season = season.to_string();
+        handles.push(tokio::spawn(async move {
+            fetch_espn_body(&client, day)
+                .await
+                .map(|text| parse_espn_scoreboard(&season, &text))
+                .unwrap_or_default()
+        }));
+    }
+    for handle in handles {
+        if let Ok(mut day_matches) = handle.await {
+            out.append(&mut day_matches);
         }
-        day += Duration::days(1);
-        checked += 1;
     }
 
     if let Ok(json) = serde_json::to_string(&out) {
-        let _ = fs::write(cache_path, json);
+        let _ = write_atomic(cache_path, &json);
     }
     out
 }
@@ -303,26 +333,25 @@ pub fn parse_espn_fixtures(body: &str) -> Vec<Fixture> {
 
 /// Fetch the next 8 days of ESPN PL fixtures (today..+7). Best-effort: failures yield fewer/empty.
 pub async fn load_upcoming_fixtures() -> Vec<Fixture> {
-    let Ok(client) = reqwest::Client::builder()
-        .user_agent("pl-predictor/0.1")
-        .build()
-    else {
+    let Ok(client) = http_client() else {
         return Vec::new();
     };
     let today = Utc::now().date_naive();
     let mut out = Vec::new();
+    let mut handles = Vec::new();
     for offset in 0..=7 {
         let day = today + Duration::days(offset);
-        let ymd = day.format("%Y%m%d");
-        let url = format!(
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates={ymd}"
-        );
-        if let Ok(resp) = client.get(&url).send().await {
-            if resp.status().is_success() {
-                if let Ok(text) = resp.text().await {
-                    out.extend(parse_espn_fixtures(&text));
-                }
-            }
+        let client = client.clone();
+        handles.push(tokio::spawn(async move {
+            fetch_espn_body(&client, day)
+                .await
+                .map(|text| parse_espn_fixtures(&text))
+                .unwrap_or_default()
+        }));
+    }
+    for handle in handles {
+        if let Ok(mut day_fixtures) = handle.await {
+            out.append(&mut day_fixtures);
         }
     }
     out.sort_by(|a, b| a.date.cmp(&b.date));
@@ -544,7 +573,11 @@ pub fn parse_football_data(season: &str, content: &str) -> Vec<MatchRecord> {
         };
 
         let opt_f64 = |opt_i: Option<usize>| -> Option<f64> {
-            opt_i.and_then(|i| rec.get(i)).and_then(|s| s.trim().parse::<f64>().ok())
+            // `parse::<f64>` accepts NaN/inf literals; keep poisoned values out of features.
+            opt_i
+                .and_then(|i| rec.get(i))
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
         };
 
         let market_probs = match (opt_f64(i_avgh), opt_f64(i_avgd), opt_f64(i_avga)) {
@@ -618,5 +651,25 @@ Sat Aug 8
         assert_eq!(f[0].home_team, "Liverpool");
         assert_eq!(f[0].away_team, "Leeds");
         assert_eq!(f[0].status, "pre");
+    }
+
+    #[test]
+    fn parses_espn_completed_and_rejects_nonfinite_stats() {
+        let body = r#"{"events":[
+          {"date":"2026-12-06T17:30Z","status":{"type":{"completed":true}},"competitions":[{"competitors":[{"homeAway":"home","team":{"displayName":"Arsenal FC"},"score":"2"},{"homeAway":"away","team":{"displayName":"Chelsea"},"score":"1"}]}]},
+          {"date":"2026-12-12T15:00Z","status":{"type":{"completed":false}},"competitions":[{"competitors":[{"homeAway":"home","team":{"displayName":"Liverpool"}},{"homeAway":"away","team":{"displayName":"Leeds United"}}]}]}
+        ]}"#;
+        let m = parse_espn_scoreboard("2026-27", body);
+        assert_eq!(m.len(), 1);
+        assert_eq!((m[0].home_goals, m[0].away_goals), (2, 1));
+
+        let csv = "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,HxG,AvgH,AvgD,AvgA\n\
+                   16/08/2025,Arsenal,Chelsea,2,1,NaN,inf,1.85,3.60,4.20\n\
+                   17/08/2025,Liverpool,Leeds,1,1,10,1.2,NaN,3.60,4.20";
+        let fd = parse_football_data("2025-26", csv);
+        assert_eq!(fd.len(), 2);
+        assert!(fd[0].home_shots.is_none() && fd[0].home_xg.is_none());
+        assert!(fd[0].market_probs.is_some());
+        assert!(fd[1].market_probs.is_none());
     }
 }

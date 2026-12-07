@@ -24,7 +24,7 @@ fn dixon_coles_tau(hg: usize, ag: usize, lam_h: f64, lam_a: f64, rho: f64) -> f6
 }
 
 pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>, Vec<Vec<f64>>) {
-    const MAX_G: usize = 7;
+    const MAX_G: usize = 11;
     const GRID_N: usize = 5;
     const RHO: f64 = -0.10;
     let mut p_h = 0.0;
@@ -59,7 +59,10 @@ pub fn predict_dixon_coles(lam_h: f64, lam_a: f64) -> (Probs, Vec<ScorelineProb>
         }
     }
 
-    scores.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    scores.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let top_scores = scores
         .into_iter()
         .take(3)
@@ -180,7 +183,10 @@ impl<const D: usize> SoftmaxModel<D> {
         let pred = probs
             .iter()
             .enumerate()
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+            .max_by(|a, b| {
+                a.1.partial_cmp(b.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .map(|(i, _)| i)
             .unwrap_or(0);
         let temp = self.temperature.max(0.2);
@@ -194,7 +200,12 @@ impl<const D: usize> SoftmaxModel<D> {
                 }
             })
             .collect();
-        out.sort_by(|a, b| b.impact.abs().partial_cmp(&a.impact.abs()).unwrap());
+        out.sort_by(|a, b| {
+            b.impact
+                .abs()
+                .partial_cmp(&a.impact.abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         out
     }
 
@@ -337,8 +348,11 @@ impl EvalAccumulator {
         let (pred_idx, &max_p) = p
             .iter()
             .enumerate()
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
-            .unwrap();
+            .max_by(|a, b| {
+                a.1.partial_cmp(b.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .unwrap_or((0, &0.0));
         let hit_bool = pred_idx == idx;
         if hit_bool {
             self.correct += 1;
@@ -495,6 +509,7 @@ pub fn evaluate_and_train_stats(
     [f64; 3],
     SoftmaxModel<13>,
     FeatureTracker,
+    SoftmaxModel<9>,
 ) {
     let mut tracker = FeatureTracker::new();
     let mut rows: Vec<(String, [f64; 13], (f64, f64), (f64, f64), Option<Probs>, Outcome)> =
@@ -550,6 +565,20 @@ pub fn evaluate_and_train_stats(
     let mut final_model = SoftmaxModel::<13>::new();
     final_model.fit(&full_train, 350, 0.15, 1e-2);
 
+    // Final scores-only model for live serving: first 9 of the same football-data
+    // features, so training and serving distributions match (the openfootball-trained
+    // twin is only used for its backtest row).
+    let score_train: Vec<([f64; 9], Outcome)> = rows
+        .iter()
+        .map(|r| {
+            let mut f = [0.0; 9];
+            f.copy_from_slice(&r.1[..9]);
+            (f, r.5)
+        })
+        .collect();
+    let mut final_score_model = SoftmaxModel::<9>::new();
+    final_score_model.fit(&score_train, 350, 0.15, 1e-2);
+
     (
         ens_eval.finish("Ensemble (Learned Elo+DC+LR)", dataset_name),
         lr_eval.finish("LogReg-Stats (Z+Temp)", dataset_name),
@@ -557,6 +586,7 @@ pub fn evaluate_and_train_stats(
         final_weights,
         final_model,
         tracker,
+        final_score_model,
     )
 }
 
@@ -679,6 +709,12 @@ mod tests {
         assert_eq!(scores.len(), 3);
         assert_eq!(grid.len(), 5);
         assert!(dc.home > dc.away);
+
+        // Extreme lambdas: truncated grid must still normalize sanely.
+        let (extreme, scores, _) = predict_dixon_coles(4.2, 3.8);
+        assert!((extreme.home + extreme.draw + extreme.away - 1.0).abs() < 1e-9);
+        assert!(extreme.home > 0.0 && extreme.draw > 0.0 && extreme.away > 0.0);
+        assert!(scores.iter().all(|s| s.prob.is_finite()));
     }
 
     #[test]

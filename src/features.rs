@@ -20,9 +20,7 @@ pub struct TeamHistory {
     pub recent_ga: VecDeque<f64>,
     pub recent_pts: VecDeque<f64>,
     pub home_gf: VecDeque<f64>,
-    pub home_ga: VecDeque<f64>,
     pub away_gf: VecDeque<f64>,
-    pub away_ga: VecDeque<f64>,
     pub recent_shots: VecDeque<f64>,
     pub recent_sot: VecDeque<f64>,
     pub recent_corners: VecDeque<f64>,
@@ -42,9 +40,7 @@ impl TeamHistory {
             recent_ga: VecDeque::with_capacity(WINDOW),
             recent_pts: VecDeque::with_capacity(WINDOW),
             home_gf: VecDeque::with_capacity(WINDOW),
-            home_ga: VecDeque::with_capacity(WINDOW),
             away_gf: VecDeque::with_capacity(WINDOW),
-            away_ga: VecDeque::with_capacity(WINDOW),
             recent_shots: VecDeque::with_capacity(WINDOW),
             recent_sot: VecDeque::with_capacity(WINDOW),
             recent_corners: VecDeque::with_capacity(WINDOW),
@@ -245,7 +241,6 @@ impl FeatureTracker {
         TeamHistory::push_bounded(&mut h_entry.recent_gf, hg);
         TeamHistory::push_bounded(&mut h_entry.recent_ga, ag);
         TeamHistory::push_bounded(&mut h_entry.home_gf, hg);
-        TeamHistory::push_bounded(&mut h_entry.home_ga, ag);
         TeamHistory::push_bounded(&mut h_entry.recent_pts, h_pts);
         if let Some(s) = m.home_shots { TeamHistory::push_bounded(&mut h_entry.recent_shots, s); }
         if let Some(s) = m.home_sot { TeamHistory::push_bounded(&mut h_entry.recent_sot, s); }
@@ -263,7 +258,6 @@ impl FeatureTracker {
         TeamHistory::push_bounded(&mut a_entry.recent_gf, ag);
         TeamHistory::push_bounded(&mut a_entry.recent_ga, hg);
         TeamHistory::push_bounded(&mut a_entry.away_gf, ag);
-        TeamHistory::push_bounded(&mut a_entry.away_ga, hg);
         TeamHistory::push_bounded(&mut a_entry.recent_pts, a_pts);
         if let Some(s) = m.away_shots { TeamHistory::push_bounded(&mut a_entry.recent_shots, s); }
         if let Some(s) = m.away_sot { TeamHistory::push_bounded(&mut a_entry.recent_sot, s); }
