@@ -70,7 +70,6 @@
         <li><strong>ECE + Calibration curve</strong> — honesty check: when model says 60%, does it happen ~60%? Dots on the dashed line = perfect honesty.</li>
         <li><strong>Accuracy ~53%</strong> — top pick right 53 times in 100. That is good for football (always guessing Home = ~44%).</li>
         <li><strong>Fixtures panel</strong> — next ESPN matchday; click Predict on any row to load that pairing. <strong>Feature drivers</strong> — exact LogReg weights pushing for/against the favourite.</li>
-        <li><strong>Betslip</strong> — saves bets in this browser only; shows Kelly stake hint, expected value, and expected profit vs the 50/50 Market Blend. Mark results to see settled P&amp;L.</li>
       </ol>
       <p class="meta">Blind spots: injuries, lineups, motivation, and pure luck. If all models disagree on a match, treat it as a coin flip.</p>
     </details>
@@ -138,31 +137,6 @@
         <h2>Model-by-Model Probabilities</h2>
         <div id="model-bars" class="model-list"></div>
       </section>
-    </section>
-
-    <!-- Betslip Tracker (local browser storage only) -->
-    <section class="card">
-      <div class="section-head">
-        <h2>My Betslip Tracker</h2>
-        <span class="meta">Stored only in this browser (localStorage). Not financial advice.</span>
-      </div>
-      <div class="form-row">
-        <label>Pick
-          <select id="bet-pick" aria-label="Bet pick">
-            <option value="0">Home Win</option>
-            <option value="1">Draw</option>
-            <option value="2" selected>Away Win</option>
-          </select>
-        </label>
-        <label>Odds <input id="bet-odds" type="number" step="0.01" min="1.01" placeholder="2.00" aria-label="Bet decimal odds" /></label>
-        <label>Stake <input id="bet-stake" type="number" step="0.01" min="0.01" value="10" aria-label="Bet stake" /></label>
-        <label>Bankroll (for Kelly) <input id="bet-bankroll" type="number" step="0.01" min="0.01" value="100" aria-label="Bankroll for Kelly suggestion" /></label>
-        <button id="bet-add-btn" type="button" class="btn-accent" disabled>Add Current Prediction as Bet</button>
-        <button id="bet-clear-btn" type="button" class="btn-secondary">Clear Betslip</button>
-      </div>
-      <div id="bet-calc" class="meta"></div>
-      <div id="betslip-list" class="betslip-list"></div>
-      <div id="betslip-summary" class="meta"></div>
     </section>
 
     <!-- Backtest & Calibration -->

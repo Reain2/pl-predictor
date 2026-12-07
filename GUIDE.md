@@ -134,7 +134,7 @@ Only appears if you type all three decimal odds (e.g. Home 1.85, Draw 3.60, Away
   - **+13.5% green** → model rates the outcome *higher* than bookies. Possible value — or the model
     is wrong / odds already moved / a star is injured (model cannot see team news). Investigate, don't celebrate.
   - **Negative red** → bookies rate it higher than the model.
-- Edge-positive is **not** free money. The Betslip Tracker (Section 10) only *calculates* Kelly/EV hints — it never places bets.
+- Edge-positive is **not** free money — it usually means the market knows team news you don't.
 
 ---
 
@@ -194,7 +194,7 @@ seasons (drift) — see the cumulative trend chart and bias report in Section 10
 - The betting market is the hardest benchmark — beating it consistently is genuinely difficult.
   Our gap (Log-Loss ~0.977 vs Market ~0.959) is the honest size of that challenge today.
 
-## 10. Phase 9 Panels (Fixtures, Betslip, Trend, Bias)
+## 10. Phase 9 Panels (Fixtures, Trend, Bias)
 
 - **Next Matchday Fixtures**: upcoming ESPN fixtures (next 8 days). Click **Predict** on a row to load
   that pairing into the picker and run it. Dates are UTC kickoff times.
@@ -206,17 +206,6 @@ seasons (drift) — see the cumulative trend chart and bias report in Section 10
   the model gives draws ~24% on average (about right) but rarely makes Draw its *top pick* (0–few %) —
   a draw is almost never the single most likely outcome, so it almost never wins the top-pick count.
   That is maths, not a bug.
-- **My Betslip Tracker**: personal notebook stored **only in your browser** (localStorage — clear it and
-  it's gone; nothing is sent anywhere). Predict a match → choose Pick (Home/Draw/Away), Odds, Stake,
-  Bankroll → the hint line shows:
-  - **Kelly stake hint**: full-Kelly suggestion capped at 25% of bankroll. Full Kelly fraction is
-    `(p × (odds−1) − (1−p)) / (odds−1)` where p = model %; we cap the stake at 25% of bankroll
-    and floor at 0 when the model sees no edge. Bigger edges get bigger stakes, but one bad read can't hurt much.
-  - **EV (expected value)**: `stake × (model% × odds − 1)`. Positive = the maths favours you *if* the
-    model's % is right. Also shown vs the 50/50 Market Blend % when odds were entered in the picker.
-  - **Add Current Prediction as Bet** saves the slip; mark each bet won/lost/void later to see settled P&L.
-  - Summary compares *expected* profit at model % vs at blend % — the blend is the humble benchmark.
-  This is arithmetic help, not betting advice; the model cannot see injuries or team news.
 
 ---
 

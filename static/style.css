@@ -342,9 +342,9 @@ tr.highlight-row { background: var(--surface-alt); }
 .cal-chart { margin-top: 0.75rem; width: 100%; }
 .cal-chart svg { width: 100%; height: auto; display: block; }
 
-/* Phase 9: Fixtures, Attribution, Betslip, Trend/Bias */
+/* Phase 9: Fixtures, Attribution, Trend/Bias */
 .sub-head { font-size: 1rem; margin-top: 1.1rem; color: var(--acc-ink); }
-.fixtures-list, .betslip-list, .attr-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+.fixtures-list, .attr-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
 .fixture-row, .bet-row {
   display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;
   background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;

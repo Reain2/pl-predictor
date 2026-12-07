@@ -23,15 +23,6 @@ const fixturesStatus = document.getElementById("fixtures-status");
 const attributionList = document.getElementById("attribution-list");
 const outcomeBody = document.getElementById("outcome-body");
 const seasonTrendEl = document.getElementById("season-trend");
-const betPick = document.getElementById("bet-pick");
-const betOddsInput = document.getElementById("bet-odds");
-const betStakeInput = document.getElementById("bet-stake");
-const betBankrollInput = document.getElementById("bet-bankroll");
-const betAddBtn = document.getElementById("bet-add-btn");
-const betClearBtn = document.getElementById("bet-clear-btn");
-const betCalcEl = document.getElementById("bet-calc");
-const betslipList = document.getElementById("betslip-list");
-const betslipSummary = document.getElementById("betslip-summary");
 
 let allMetrics = [];
 let teamsData = { active: [], all: [] };
@@ -40,9 +31,6 @@ let predictionDate = "";
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-function money(v) {
-  return `${v < 0 ? "-" : ""}$${Math.abs(v).toFixed(2)}`;
 }
 
 function pct(v) {
@@ -326,117 +314,6 @@ fixturesList.addEventListener("click", (e) => {
   resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-// ---- Betslip Tracker (localStorage only) ----
-const BET_KEY = "pl-betslip-v1";
-let bets = [];
-try {
-  bets = JSON.parse(localStorage.getItem(BET_KEY) || "[]");
-  if (!Array.isArray(bets)) bets = [];
-} catch { bets = []; }
-
-function saveBets() {
-  try { localStorage.setItem(BET_KEY, JSON.stringify(bets)); } catch { /* storage full/blocked */ }
-}
-function probsArr(p) { return [p.home, p.draw, p.away]; }
-function effectiveOdds() {
-  const v = parseFloat(betOddsInput.value);
-  if (Number.isFinite(v) && v > 1) return v;
-  const idx = Number(betPick.value);
-  const fallback = [oddHInput.value, oddDInput.value, oddAInput.value][idx];
-  const f = parseFloat(fallback);
-  return Number.isFinite(f) && f > 1 ? f : NaN;
-}
-function betCalc() {
-  if (!lastPrediction) return null;
-  const idx = Number(betPick.value);
-  const odds = effectiveOdds();
-  const stake = parseFloat(betStakeInput.value);
-  const bankroll = parseFloat(betBankrollInput.value);
-  if (!Number.isFinite(odds) || odds <= 1 || !Number.isFinite(stake) || stake <= 0) return null;
-  const pEns = probsArr(lastPrediction.models[0].probs)[idx];
-  const pBlend = lastPrediction.market_blend ? probsArr(lastPrediction.market_blend.blend)[idx] : null;
-  const b = odds - 1;
-  const kellyRaw = (b * pEns - (1 - pEns)) / b;
-  const kellyCapped = Math.max(0, Math.min(kellyRaw, 0.25));
-  return {
-    idx, odds, stake, bankroll: Number.isFinite(bankroll) && bankroll > 0 ? bankroll : 0,
-    pEns, pBlend, kellyRaw, kellyStake: (Number.isFinite(bankroll) ? bankroll : 0) * kellyCapped,
-    ev: stake * (pEns * odds - 1),
-    evBlend: pBlend != null ? stake * (pBlend * odds - 1) : null,
-  };
-}
-function pickLabel(idx, data) {
-  return idx === 0 ? `${data.home_team.name} Win` : idx === 1 ? "Draw" : `${data.away_team.name} Win`;
-}
-function updateBetCalc() {
-  if (!lastPrediction) {
-    betCalcEl.textContent = "Run a prediction first, then set pick/odds/stake to see Kelly & EV.";
-    return;
-  }
-  const c = betCalc();
-  if (!c) {
-    betCalcEl.textContent = "Enter valid decimal odds > 1.00 and stake > 0 (or type odds in the picker above).";
-    return;
-  }
-  betCalcEl.textContent =
-    `${pickLabel(c.idx, lastPrediction)} @ ${c.odds.toFixed(2)} · Model ${pct(c.pEns)}` +
-    (c.pBlend != null ? ` · 50/50 Blend ${pct(c.pBlend)}` : " · Blend: add odds in picker for market blend") +
-    ` · Kelly stake hint (capped at 25% of bankroll): ${money(c.kellyStake)} (full Kelly ${c.kellyRaw > 0 ? pct(c.kellyRaw) : "0% — no edge"})` +
-    ` · EV on stake: ${money(c.ev)}` +
-    (c.evBlend != null ? ` (vs blend ${money(c.evBlend)})` : "") + ".";
-}
-function renderBetslip() {
-  betslipList.innerHTML = bets.length
-    ? bets
-        .map((b) => `<div class="bet-row">
-          <span><strong>${esc(b.match)}</strong> · ${esc(b.pick)} @ ${b.odds} · Stake ${money(b.stake)} · Model ${pct(b.probEns)} · EV ${money(b.stake * (b.probEns * b.odds - 1))}</span>
-          <span>
-            <select data-result="${esc(b.id)}" aria-label="Settle bet result">
-              ${["pending", "won", "lost", "void"].map((r) => `<option value="${r}" ${b.result === r ? "selected" : ""}>${r}</option>`).join("")}
-            </select>
-            <button type="button" class="btn-secondary" data-del="${esc(b.id)}" aria-label="Delete bet">Delete</button>
-          </span>
-        </div>`)
-        .join("")
-    : `<p class="meta">No bets saved yet. Predict a match, set pick/odds/stake, then "Add Current Prediction as Bet".</p>`;
-  const staked = bets.reduce((s, b) => s + b.stake, 0);
-  const expEns = bets.reduce((s, b) => s + b.stake * (b.probEns * b.odds - 1), 0);
-  const withBlend = bets.filter((b) => b.probBlend != null);
-  const expBlend = withBlend.reduce((s, b) => s + b.stake * (b.probBlend * b.odds - 1), 0);
-  const settled = bets.filter((b) => b.result === "won" || b.result === "lost");
-  const settledPnl = bets.reduce((s, b) => s + (b.result === "won" ? b.stake * (b.odds - 1) : b.result === "lost" ? -b.stake : 0), 0);
-  betslipSummary.textContent = bets.length
-    ? `Bets: ${bets.length} · Staked: ${money(staked)} · Expected profit @ model: ${money(expEns)} · Expected @ 50/50 blend: ${withBlend.length ? `${money(expBlend)} (${withBlend.length} bets with market)` : "n/a (add odds in picker)"} · Settled P&L: ${money(settledPnl)} (${settled.length} settled)`
-    : "";
-}
-betslipList.addEventListener("change", (e) => {
-  const id = e.target.dataset.result;
-  const bet = bets.find((b) => String(b.id) === id);
-  if (bet) { bet.result = e.target.value; saveBets(); renderBetslip(); }
-});
-betslipList.addEventListener("click", (e) => {
-  const id = e.target.closest("button[data-del]")?.dataset.del;
-  if (!id) return;
-  bets = bets.filter((b) => String(b.id) !== id);
-  saveBets();
-  renderBetslip();
-});
-betAddBtn.addEventListener("click", () => {
-  const c = betCalc();
-  if (!c) return;
-  bets.push({
-    id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-    match: `${lastPrediction.home_team.name} vs ${lastPrediction.away_team.name}`,
-    pick: pickLabel(c.idx, lastPrediction),
-    odds: c.odds, stake: c.stake, probEns: c.pEns, probBlend: c.pBlend, result: "pending",
-  });
-  saveBets();
-  renderBetslip();
-});
-betClearBtn.addEventListener("click", () => { bets = []; saveBets(); renderBetslip(); });
-[betPick, betOddsInput, betStakeInput, betBankrollInput].forEach((el) =>
-  el.addEventListener("input", updateBetCalc)
-);
 
 async function runPredict() {
   statusMsg.hidden = true;
@@ -462,7 +339,6 @@ async function runPredict() {
     return;
   }
   lastPrediction = data;
-  betAddBtn.disabled = false;
   const ens = data.models[0].probs;
   const best = Math.max(ens.home, ens.draw, ens.away);
 
@@ -585,7 +461,6 @@ async function runPredict() {
     .join("");
 
   resultsEl.hidden = false;
-  updateBetCalc();
 }
 
 swapBtn.addEventListener("click", () => {
@@ -647,8 +522,6 @@ function applyUrlPrediction() {
 }
 
 (async () => {
-  renderBetslip();
-  updateBetCalc();
   try {
     await loadMetricsAndTeams(false);
   } catch (err) {
