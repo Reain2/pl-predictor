@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PL Predictor — Match Outcome & Dataset Comparison</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Premier League Outcome Predictor</h1>
+      <p class="subtitle">Leak-free walk-forward models comparing <code>openfootball/england</code> vs <code>football-data.co.uk</code></p>
+    </header>
+
+    <section class="card selector-card">
+      <div class="picker-row">
+        <div class="field">
+          <label for="home-select">Home Team</label>
+          <select id="home-select"></select>
+        </div>
+        <button id="swap-btn" type="button" title="Swap teams">⇄</button>
+        <div class="field">
+          <label for="away-select">Away Team</label>
+          <select id="away-select"></select>
+        </div>
+        <button id="predict-btn" type="button" class="primary">Predict</button>
+      </div>
+      <div id="error-msg" class="error" hidden></div>
+    </section>
+
+    <section id="results" hidden>
+      <div class="grid-2" id="team-cards"></div>
+      <section class="card">
+        <h2>Win / Draw / Loss Probabilities</h2>
+        <div id="model-bars" class="model-list"></div>
+      </section>
+    </section>
+
+    <section class="card">
+      <h2>Walk-Forward Backtest (2017–18 to Present)</h2>
+      <p class="hint">Lower Log-Loss and Brier Score = better calibrated probabilities.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Dataset</th>
+            <th>Matches</th>
+            <th>Log-Loss</th>
+            <th>Brier</th>
+            <th>Accuracy</th>
+          </tr>
+        </thead>
+        <tbody id="metrics-body"></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

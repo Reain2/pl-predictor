@@ -1,0 +1,112 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    Home,
+    Draw,
+    Away,
+}
+
+impl Outcome {
+    pub fn from_goals(hg: u8, ag: u8) -> Self {
+        if hg > ag {
+            Outcome::Home
+        } else if hg == ag {
+            Outcome::Draw
+        } else {
+            Outcome::Away
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Outcome::Home => 0,
+            Outcome::Draw => 1,
+            Outcome::Away => 2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchRecord {
+    pub season: String,
+    pub date: NaiveDate,
+    pub home_team: String,
+    pub away_team: String,
+    pub home_goals: u8,
+    pub away_goals: u8,
+    pub home_shots: Option<f64>,
+    pub away_shots: Option<f64>,
+    pub home_sot: Option<f64>,
+    pub away_sot: Option<f64>,
+    pub home_corners: Option<f64>,
+    pub away_corners: Option<f64>,
+}
+
+impl MatchRecord {
+    pub fn outcome(&self) -> Outcome {
+        Outcome::from_goals(self.home_goals, self.away_goals)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Probs {
+    pub home: f64,
+    pub draw: f64,
+    pub away: f64,
+}
+
+impl Probs {
+    pub fn normalized(home: f64, draw: f64, away: f64) -> Self {
+        let h = home.max(1e-6);
+        let d = draw.max(1e-6);
+        let a = away.max(1e-6);
+        let sum = h + d + a;
+        Self {
+            home: h / sum,
+            draw: d / sum,
+            away: a / sum,
+        }
+    }
+
+    pub fn as_array(&self) -> [f64; 3] {
+        [self.home, self.draw, self.away]
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelMetrics {
+    pub model_name: String,
+    pub dataset: String,
+    pub matches_evaluated: usize,
+    pub log_loss: f64,
+    pub brier_score: f64,
+    pub accuracy: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamSummary {
+    pub name: String,
+    pub elo: f64,
+    pub matches_played: usize,
+    pub recent_form: Vec<String>,
+    pub avg_goals_for: f64,
+    pub avg_goals_against: f64,
+    pub avg_shots: Option<f64>,
+    pub avg_sot: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PredictionResponse {
+    pub home_team: TeamSummary,
+    pub away_team: TeamSummary,
+    pub models: Vec<ModelPrediction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelPrediction {
+    pub model_name: String,
+    pub dataset: String,
+    pub probs: Probs,
+}

@@ -1,0 +1,337 @@
+use crate::teams::normalize_team;
+use crate::types::MatchRecord;
+use chrono::NaiveDate;
+use std::fs;
+use std::path::Path;
+
+const SEASONS: &[(&str, &str)] = &[
+    ("2015-16", "1516"),
+    ("2016-17", "1617"),
+    ("2017-18", "1718"),
+    ("2018-19", "1819"),
+    ("2019-20", "1920"),
+    ("2020-21", "2021"),
+    ("2021-22", "2122"),
+    ("2022-23", "2223"),
+    ("2023-24", "2324"),
+    ("2024-25", "2425"),
+    ("2025-26", "2526"),
+];
+
+pub async fn load_datasets(data_dir: &Path) -> Result<(Vec<MatchRecord>, Vec<MatchRecord>), String> {
+    let of_dir = data_dir.join("openfootball");
+    let fd_dir = data_dir.join("football_data");
+    fs::create_dir_all(&of_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&fd_dir).map_err(|e| e.to_string())?;
+
+    let client = reqwest::Client::builder()
+        .user_agent("pl-predictor/0.1")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut of_matches = Vec::new();
+    let mut fd_matches = Vec::new();
+
+    for (of_season, fd_code) in SEASONS {
+        // 1. openfootball/england
+        let of_path = of_dir.join(format!("{of_season}.txt"));
+        if !of_path.exists() {
+            let url = format!(
+                "https://raw.githubusercontent.com/openfootball/england/master/{of_season}/1-premierleague.txt"
+            );
+            if let Ok(resp) = client.get(&url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(text) = resp.text().await {
+                        let _ = fs::write(&of_path, &text);
+                    }
+                }
+            }
+        }
+        if of_path.exists() {
+            let text = fs::read_to_string(&of_path).map_err(|e| e.to_string())?;
+            of_matches.extend(parse_openfootball(of_season, &text));
+        }
+
+        // 2. football-data.co.uk
+        let fd_path = fd_dir.join(format!("{fd_code}.csv"));
+        if !fd_path.exists() {
+            let url = format!("https://www.football-data.co.uk/mmz4281/{fd_code}/E0.csv");
+            if let Ok(resp) = client.get(&url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(text) = resp.text().await {
+                        if text.contains("HomeTeam") {
+                            let _ = fs::write(&fd_path, &text);
+                        }
+                    }
+                }
+            }
+        }
+        if fd_path.exists() {
+            let text = fs::read_to_string(&fd_path).map_err(|e| e.to_string())?;
+            fd_matches.extend(parse_football_data(of_season, &text));
+        }
+    }
+
+    of_matches.sort_by_key(|m| m.date);
+    fd_matches.sort_by_key(|m| m.date);
+
+    Ok((of_matches, fd_matches))
+}
+
+fn month_num(m: &str) -> Option<u32> {
+    match m {
+        "Jan" => Some(1),
+        "Feb" => Some(2),
+        "Mar" => Some(3),
+        "Apr" => Some(4),
+        "May" => Some(5),
+        "Jun" => Some(6),
+        "Jul" => Some(7),
+        "Aug" => Some(8),
+        "Sep" => Some(9),
+        "Oct" => Some(10),
+        "Nov" => Some(11),
+        "Dec" => Some(12),
+        _ => None,
+    }
+}
+
+fn parse_date_header(line: &str, start_year: i32, end_year: i32, passed_new_year: &mut bool) -> Option<NaiveDate> {
+    let trimmed = line.trim();
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    if parts.len() < 3 || parts.len() > 4 {
+        return None;
+    }
+    let day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    if !day_names.contains(&parts[0]) {
+        return None;
+    }
+    let month = month_num(parts[1])?;
+    let day: u32 = parts[2].parse().ok()?;
+    let year = if parts.len() == 4 {
+        let y: i32 = parts[3].parse().ok()?;
+        if y > start_year {
+            *passed_new_year = true;
+        }
+        y
+    } else {
+        if month <= 6 {
+            *passed_new_year = true;
+        }
+        if *passed_new_year {
+            end_year
+        } else {
+            start_year
+        }
+    };
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
+fn strip_leading_time(s: &str) -> &str {
+    let trimmed = s.trim();
+    if trimmed.len() >= 5 && trimmed.as_bytes()[2] == b':' {
+        if trimmed[..2].bytes().all(|b| b.is_ascii_digit())
+            && trimmed[3..5].bytes().all(|b| b.is_ascii_digit())
+        {
+            return trimmed[5..].trim();
+        }
+    }
+    trimmed
+}
+
+fn parse_score_token(tok: &str) -> Option<(u8, u8)> {
+    let (h, a) = tok.split_once('-')?;
+    let hg: u8 = h.parse().ok()?;
+    let ag: u8 = a.parse().ok()?;
+    Some((hg, ag))
+}
+
+pub fn parse_openfootball(season: &str, content: &str) -> Vec<MatchRecord> {
+    let start_year: i32 = season[..4].parse().unwrap_or(2024);
+    let end_year = start_year + 1;
+    let mut passed_new_year = false;
+    let mut current_date: Option<NaiveDate> = None;
+    let mut out = Vec::new();
+
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('=') || line.starts_with('▪') {
+            continue;
+        }
+        if let Some(d) = parse_date_header(line, start_year, end_year, &mut passed_new_year) {
+            current_date = Some(d);
+            continue;
+        }
+        let Some(date) = current_date else {
+            continue;
+        };
+
+        let body = strip_leading_time(line);
+        // Remove optional halftime parenthetical like `(1-0)`
+        let body_no_ht = if let Some(idx) = body.find('(') {
+            let before = body[..idx].trim_end();
+            let after = body[idx..].find(')').map(|end| body[idx + end + 1..].trim_start()).unwrap_or("");
+            if after.is_empty() {
+                before.to_string()
+            } else {
+                format!("{before}  {after}")
+            }
+        } else {
+            body.to_string()
+        };
+
+        // Format 2: `Home Team   v Away Team   1-0`
+        if let Some((left, right)) = body_no_ht.split_once(" v ") {
+            let home_raw = left.trim();
+            let tokens: Vec<&str> = right.split_whitespace().collect();
+            if let Some((&last, rest)) = tokens.split_last() {
+                if let Some((hg, ag)) = parse_score_token(last) {
+                    let away_raw = rest.join(" ");
+                    if !home_raw.is_empty() && !away_raw.is_empty() {
+                        out.push(MatchRecord {
+                            season: season.to_string(),
+                            date,
+                            home_team: normalize_team(home_raw),
+                            away_team: normalize_team(&away_raw),
+                            home_goals: hg,
+                            away_goals: ag,
+                            home_shots: None,
+                            away_shots: None,
+                            home_sot: None,
+                            away_sot: None,
+                            home_corners: None,
+                            away_corners: None,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Format 1: `Home Team   1-0   Away Team`
+        let tokens: Vec<&str> = body_no_ht.split_whitespace().collect();
+        if let Some(score_pos) = tokens.iter().position(|t| parse_score_token(t).is_some()) {
+            if score_pos > 0 && score_pos + 1 < tokens.len() {
+                let (hg, ag) = parse_score_token(tokens[score_pos]).unwrap();
+                let home_raw = tokens[..score_pos].join(" ");
+                let away_raw = tokens[score_pos + 1..].join(" ");
+                out.push(MatchRecord {
+                    season: season.to_string(),
+                    date,
+                    home_team: normalize_team(&home_raw),
+                    away_team: normalize_team(&away_raw),
+                    home_goals: hg,
+                    away_goals: ag,
+                    home_shots: None,
+                    away_shots: None,
+                    home_sot: None,
+                    away_sot: None,
+                    home_corners: None,
+                    away_corners: None,
+                });
+            }
+        }
+    }
+
+    out
+}
+
+pub fn parse_football_data(season: &str, content: &str) -> Vec<MatchRecord> {
+    let cleaned = content.trim_start_matches('\u{feff}');
+    let mut rdr = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(cleaned.as_bytes());
+
+    let headers = match rdr.headers() {
+        Ok(h) => h.clone(),
+        Err(_) => return Vec::new(),
+    };
+
+    let idx = |name: &str| headers.iter().position(|h| h.trim() == name);
+    let (Some(i_date), Some(i_home), Some(i_away), Some(i_hg), Some(i_ag)) = (
+        idx("Date"),
+        idx("HomeTeam"),
+        idx("AwayTeam"),
+        idx("FTHG"),
+        idx("FTAG"),
+    ) else {
+        return Vec::new();
+    };
+
+    let i_hs = idx("HS");
+    let i_as = idx("AS");
+    let i_hst = idx("HST");
+    let i_ast = idx("AST");
+    let i_hc = idx("HC");
+    let i_ac = idx("AC");
+
+    let mut out = Vec::new();
+    for rec in rdr.records().flatten() {
+        let date_str = rec.get(i_date).unwrap_or("").trim();
+        let date = NaiveDate::parse_from_str(date_str, "%d/%m/%Y")
+            .or_else(|_| NaiveDate::parse_from_str(date_str, "%d/%m/%y"));
+        let Ok(date) = date else { continue };
+
+        let home_raw = rec.get(i_home).unwrap_or("").trim();
+        let away_raw = rec.get(i_away).unwrap_or("").trim();
+        let Ok(hg) = rec.get(i_hg).unwrap_or("").trim().parse::<u8>() else {
+            continue;
+        };
+        let Ok(ag) = rec.get(i_ag).unwrap_or("").trim().parse::<u8>() else {
+            continue;
+        };
+
+        let opt_f64 = |opt_i: Option<usize>| -> Option<f64> {
+            opt_i.and_then(|i| rec.get(i)).and_then(|s| s.trim().parse::<f64>().ok())
+        };
+
+        out.push(MatchRecord {
+            season: season.to_string(),
+            date,
+            home_team: normalize_team(home_raw),
+            away_team: normalize_team(away_raw),
+            home_goals: hg,
+            away_goals: ag,
+            home_shots: opt_f64(i_hs),
+            away_shots: opt_f64(i_as),
+            home_sot: opt_f64(i_hst),
+            away_sot: opt_f64(i_ast),
+            home_corners: opt_f64(i_hc),
+            away_corners: opt_f64(i_ac),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_old_and_new_openfootball_formats() {
+        let old = "\
+Sat Aug 8
+  12:45  Manchester United        1-0 (1-0)  Tottenham Hotspur
+  15:00  AFC Bournemouth          0-1 (0-0)  Aston Villa
+";
+        let m1 = parse_openfootball("2015-16", old);
+        assert_eq!(m1.len(), 2);
+        assert_eq!(m1[0].home_team, "Man United");
+        assert_eq!(m1[0].away_team, "Tottenham");
+        assert_eq!(m1[0].home_goals, 1);
+        assert_eq!(m1[0].away_goals, 0);
+
+        let new = "\
+  Fri Aug 16 2024
+    20:00  Manchester United FC    v Fulham FC                1-0 (0-0)
+  Sat Aug 17
+    15:00  Arsenal FC              v Wolverhampton Wanderers FC  2-0 (1-0)
+";
+        let m2 = parse_openfootball("2024-25", new);
+        assert_eq!(m2.len(), 2);
+        assert_eq!(m2[0].home_team, "Man United");
+        assert_eq!(m2[0].away_team, "Fulham");
+        assert_eq!(m2[1].home_team, "Arsenal");
+        assert_eq!(m2[1].away_team, "Wolves");
+    }
+}
